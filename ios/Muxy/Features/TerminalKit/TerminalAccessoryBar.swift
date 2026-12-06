@@ -9,6 +9,9 @@ final class TerminalAccessoryModel: ObservableObject {
     @Published var keyboardVisible: Bool = true
     @Published var canCopySelection: Bool = false
     @Published var canAttachImages: Bool = false
+    @Published var composer: TerminalComposer?
+    @Published var composerFocused: Bool = false
+    @Published var contentHeight: CGFloat = TerminalAccessoryBar.keysHeight
 
     var onKey: ((TerminalKey) -> Void)?
     var onText: ((String) -> Void)?
@@ -18,6 +21,42 @@ final class TerminalAccessoryModel: ObservableObject {
     var onPaste: (() -> Void)?
     var onCopy: (() -> Void)?
     var onAttachImages: (() -> Void)?
+    var onComposerSend: (() -> Void)?
+    var onFocusTerminal: (() -> Void)?
+    var onKeyboardHide: (() -> Void)?
+    var onContentHeightChange: ((CGFloat) -> Void)?
+
+    var showsKeyboard: Bool {
+        keyboardVisible || composerFocused
+    }
+
+    func toggleKeyboard() {
+        guard composerFocused else {
+            onKeyboardToggle?()
+            return
+        }
+        composerFocused = false
+        onKeyboardHide?()
+    }
+
+    func toggleComposer() {
+        guard let composer else { return }
+        composer.toggle()
+        if composer.isOpen {
+            composerFocused = true
+            return
+        }
+        guard composerFocused else { return }
+        composerFocused = false
+        onFocusTerminal?()
+    }
+
+    func updateContentHeight(_ height: CGFloat) {
+        let next = max(TerminalAccessoryBar.keysHeight, height.rounded(.up))
+        guard abs(next - contentHeight) > 0.5 else { return }
+        contentHeight = next
+        onContentHeightChange?(next)
+    }
 
     func setModifierArmed(_ armed: Bool) {
         guard modifierArmed != armed else { return }
@@ -88,6 +127,21 @@ final class TerminalAccessoryBar: UIInputView {
         set { model.onAttachImages = newValue }
     }
 
+    var onComposerSend: (() -> Void)? {
+        get { model.onComposerSend }
+        set { model.onComposerSend = newValue }
+    }
+
+    var onFocusTerminal: (() -> Void)? {
+        get { model.onFocusTerminal }
+        set { model.onFocusTerminal = newValue }
+    }
+
+    var onKeyboardHide: (() -> Void)? {
+        get { model.onKeyboardHide }
+        set { model.onKeyboardHide = newValue }
+    }
+
     var modifierArmed: Bool { model.modifierArmed }
     var activeModifier: TerminalModifier { model.activeModifier }
     var canCopySelection: Bool { model.canCopySelection }
@@ -106,6 +160,14 @@ final class TerminalAccessoryBar: UIInputView {
 
     func syncModifierArmed(_ armed: Bool) {
         model.syncModifierArmed(armed)
+    }
+
+    func setComposer(_ composer: TerminalComposer) {
+        model.composer = composer
+    }
+
+    func endComposerEditing() {
+        model.composerFocused = false
     }
 
     func syncActiveModifier(_ modifier: TerminalModifier) {
@@ -128,21 +190,25 @@ final class TerminalAccessoryBar: UIInputView {
         hostingController.view.frame.contains(point)
     }
 
+    static let keysHeight: CGFloat = 72
+
     private let model = TerminalAccessoryModel()
     private let hostingController: UIHostingController<TerminalAccessoryView>
     private var alignedPage: CGRect?
     private lazy var contentLeading = hostingController.view.leadingAnchor.constraint(equalTo: leadingAnchor)
     private lazy var contentTrailing = hostingController.view.trailingAnchor.constraint(equalTo: trailingAnchor)
+    private lazy var contentHeight = heightAnchor.constraint(equalToConstant: Self.keysHeight)
 
     init() {
         hostingController = UIHostingController(rootView: TerminalAccessoryView(model: model))
         super.init(
-            frame: CGRect(x: 0, y: 0, width: 0, height: 72),
+            frame: CGRect(x: 0, y: 0, width: 0, height: Self.keysHeight),
             inputViewStyle: .default
         )
         autoresizingMask = [.flexibleWidth]
         allowsSelfSizing = true
         setupHostingView()
+        model.onContentHeightChange = { [weak self] height in self?.resize(to: height) }
     }
 
     @available(*, unavailable)
@@ -162,8 +228,14 @@ final class TerminalAccessoryBar: UIInputView {
             contentTrailing,
             hostingController.view.topAnchor.constraint(equalTo: topAnchor),
             hostingController.view.bottomAnchor.constraint(equalTo: bottomAnchor),
-            heightAnchor.constraint(equalToConstant: 72),
+            contentHeight,
         ])
+    }
+
+    private func resize(to height: CGFloat) {
+        contentHeight.constant = height
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     private func applyContentInsets() {
@@ -199,9 +271,32 @@ struct TerminalAccessoryView: View {
     private var fg: SwiftUI.Color { .primary }
 
     var body: some View {
+        VStack(spacing: 0) {
+            if let composer = model.composer, composer.isOpen {
+                TerminalComposerField(
+                    composer: composer,
+                    isFocused: $model.composerFocused,
+                    onSend: { model.onComposerSend?() }
+                )
+            }
+            keysRow
+                .frame(height: TerminalAccessoryBar.keysHeight)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { height in
+            model.updateContentHeight(height)
+        }
+    }
+
+    private var keysRow: some View {
         HStack(spacing: 10) {
             keyPill
             Spacer(minLength: 6)
+            if let composer = model.composer {
+                composerButton(isOpen: composer.isOpen)
+            }
             keyboardButton
             DPadControl(tint: fg) { key in
                 model.onKey?(key)
@@ -209,6 +304,21 @@ struct TerminalAccessoryView: View {
         }
         .padding(.horizontal, PageMargin.horizontal)
         .padding(.vertical, 10)
+    }
+
+    private func composerButton(isOpen: Bool) -> some View {
+        Button {
+            model.toggleComposer()
+        } label: {
+            Image(systemName: "square.and.pencil")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(fg)
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.tint(isOpen ? fg.opacity(0.25) : nil).interactive(), in: Circle())
+        .accessibilityLabel(isOpen ? "Hide Composer" : "Show Composer")
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
     }
 
     private var keyPill: some View {
@@ -279,9 +389,9 @@ struct TerminalAccessoryView: View {
 
     private var keyboardButton: some View {
         Button {
-            model.onKeyboardToggle?()
+            model.toggleKeyboard()
         } label: {
-            Image(systemName: model.keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard")
+            Image(systemName: model.showsKeyboard ? "keyboard.chevron.compact.down" : "keyboard")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(fg)
                 .frame(width: 44, height: 44)

@@ -4,6 +4,8 @@ import com.muxy.app.core.concurrency.attempt
 import com.muxy.app.core.logging.Log
 import com.muxy.app.features.terminal.images.TerminalImageRead
 import com.muxy.app.features.terminalkit.StickyModifier
+import com.muxy.app.features.terminalkit.TerminalKey
+import com.muxy.app.features.terminalkit.TerminalKeyModifiers
 import com.muxy.app.features.terminalkit.TerminalKeyStroke
 import com.muxy.app.features.terminalkit.TerminalModifier
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +48,8 @@ class TerminalController(
     val notice: StateFlow<String?> = mutableNotice.asStateFlow()
     val sticky: StateFlow<StickyModifier> = mutableSticky.asStateFlow()
     val sendingImagesNotice: StateFlow<String?> = mutableSendingImagesNotice.asStateFlow()
+
+    val composer = TerminalComposer()
 
     val acceptsImages: Boolean
         get() = source.imageTarget != null
@@ -123,6 +127,24 @@ class TerminalController(
         }
         returnToLive()
         source.paste(text)
+    }
+
+    fun submitComposer() {
+        val text = composer.draft
+        if (text.isBlank()) return
+        if (!source.acceptsInput) {
+            show(COMPOSER_OFFLINE)
+            return
+        }
+        if (text.toByteArray().size > MAXIMUM_PASTE_BYTES) {
+            show(PASTE_TOO_LARGE)
+            return
+        }
+        composer.clear()
+        returnToLive()
+        source.send(CLEAR_LINE)
+        source.paste(text)
+        source.send(TerminalKeyStroke(TerminalKey.Enter))
     }
 
     fun sendImages(read: suspend () -> List<TerminalImageRead>): Boolean {
@@ -336,6 +358,8 @@ class TerminalController(
         const val IMAGES_BUSY = "Still sending the previous images."
         const val IMAGE_TOO_LARGE = "That image is too large to send. The limit is 100 MB."
         const val FIT_FAILED = "Couldn't fit the terminal to this phone."
+        const val COMPOSER_OFFLINE = "Can't send to this terminal right now. Your draft is kept."
+        val CLEAR_LINE = TerminalKeyStroke(TerminalKey.Character("u"), TerminalKeyModifiers.CONTROL)
         private val NOTICE_DURATION = 4.seconds
 
         fun sendingNotice(count: Int): String = if (count == 1) "Sending image…" else "Sending $count images…"

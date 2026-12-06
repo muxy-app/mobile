@@ -201,6 +201,10 @@ final class FollowAwareTerminalView: TerminalView {
         accessoryBar.onModifierToggle = { [weak self] armed in self?.session?.setModifierArmed(armed) }
         accessoryBar.onModifierChange = { [weak self] modifier in self?.session?.selectModifier(modifier) }
         accessoryBar.onKeyboardToggle = { [weak self] in self?.toggleKeyboard() }
+        accessoryBar.onKeyboardHide = { [weak self] in self?.hideKeyboard() }
+        accessoryBar.onFocusTerminal = { [weak self] in _ = self?.becomeFirstResponder() }
+        accessoryBar.onComposerSend = { [weak self] in self?.session?.submitComposer() }
+        if let session { accessoryBar.setComposer(session.composer) }
         session?.onModifierStateChange = { [weak self] modifier, armed in
             self?.accessoryBar.syncActiveModifier(modifier)
             self?.accessoryBar.syncModifierArmed(armed)
@@ -220,6 +224,7 @@ final class FollowAwareTerminalView: TerminalView {
         super.didMoveToWindow()
         guard window != nil else {
             Log.terminal.debug("focus: tab left window, active=\(self.isActiveTab, privacy: .public)")
+            accessoryBar.endComposerEditing()
             return
         }
         accessoryBar.alignContent(toPage: pagerFrame, in: window)
@@ -244,6 +249,7 @@ final class FollowAwareTerminalView: TerminalView {
     }
 
     private func releaseFocusUnlessTakenOver() {
+        accessoryBar.endComposerEditing()
         guard isFirstResponder else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.isActiveTab, self.isFirstResponder else { return }
@@ -259,7 +265,15 @@ final class FollowAwareTerminalView: TerminalView {
     }
 
     private func toggleKeyboard() {
-        keyboardHidden.toggle()
+        setKeyboardHidden(!keyboardHidden)
+    }
+
+    private func hideKeyboard() {
+        setKeyboardHidden(true)
+    }
+
+    private func setKeyboardHidden(_ hidden: Bool) {
+        keyboardHidden = hidden
         if !keyboardHidden {
             viewportHost?.prepareForKeyboardPresentation()
         }

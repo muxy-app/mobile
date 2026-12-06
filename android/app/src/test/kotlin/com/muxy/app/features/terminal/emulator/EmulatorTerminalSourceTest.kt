@@ -8,6 +8,7 @@ import com.muxy.app.features.terminalkit.TerminalKeyModifiers
 import com.muxy.app.features.terminalkit.TerminalKeyStroke
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,6 +34,17 @@ class EmulatorTerminalSourceTest {
     private fun feed(text: String) {
         source.feed(text.toByteArray())
         writes.clear()
+    }
+
+    @Test
+    fun inputIsAcceptedOnlyOnceTheGridExistsAndTheSinkCanSend() {
+        var canSend = true
+        val pending = EmulatorTerminalSource(sink = {}, clipboard = {}, canSend = { canSend })
+        assertFalse(pending.acceptsInput)
+        pending.resize(TerminalGridSize(20, 4))
+        assertTrue(pending.acceptsInput)
+        canSend = false
+        assertFalse(pending.acceptsInput)
     }
 
     @Test

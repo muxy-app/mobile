@@ -44,6 +44,9 @@ class SdkTerminalSource(
     override val fitTarget: TerminalFitTarget
         get() = this
 
+    override val acceptsInput: Boolean
+        get() = channel != null
+
     private val mutableCanFit = MutableStateFlow(false)
     override val canFit: StateFlow<Boolean> = mutableCanFit.asStateFlow()
 

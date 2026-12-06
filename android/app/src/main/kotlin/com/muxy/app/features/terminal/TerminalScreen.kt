@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,6 +83,15 @@ fun TerminalScreen(
             if (uris.isNotEmpty()) handle.sendImages(uris)
         }
     SideEffect { handle.onPickImages = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
+    val composer = controller.composer
+    var composerFocusRequested by remember(controller) { mutableStateOf(false) }
+    SideEffect {
+        handle.onToggleComposer = {
+            composer.toggle()
+            composerFocusRequested = composer.isOpen
+            if (!composer.isOpen && imeVisible) handle.focusTerminal()
+        }
+    }
 
     val density = LocalDensity.current
     var islandTop by remember { mutableFloatStateOf(0f) }
@@ -124,21 +134,35 @@ fun TerminalScreen(
             if (mode == TerminalMode.HISTORY || !following) {
                 BackToLiveButton(Modifier.align(Alignment.End), controller::returnToLive)
             }
-            TerminalAccessoryBar(
-                sticky = sticky,
-                canCopy = handle.canCopy,
-                canAttachImages = controller.acceptsImages,
-                keyboardVisible = imeVisible,
-                background = theme.groupedBackground,
-                foreground = theme.foreground,
-                actions = handle,
+            Column(
                 modifier =
                     Modifier.onGloballyPositioned {
                         val top = it.boundsInWindow().top
                         barTop = top
                         handle.barPlaced(top)
                     },
-            )
+            ) {
+                if (composer.isOpen) {
+                    TerminalComposerPanel(
+                        composer = composer,
+                        focusRequested = composerFocusRequested,
+                        onFocusHandled = { composerFocusRequested = false },
+                        onSend = controller::submitComposer,
+                        background = theme.groupedBackground,
+                        foreground = theme.foreground,
+                    )
+                }
+                TerminalAccessoryBar(
+                    sticky = sticky,
+                    canCopy = handle.canCopy,
+                    canAttachImages = controller.acceptsImages,
+                    keyboardVisible = imeVisible,
+                    composerOpen = composer.isOpen,
+                    background = theme.groupedBackground,
+                    foreground = theme.foreground,
+                    actions = handle,
+                )
+            }
         }
         TerminalNotices(
             canFitToPhone = canFitToPhone,

@@ -44,6 +44,8 @@ interface TerminalSource {
     val fitTarget: TerminalFitTarget?
         get() = null
 
+    val acceptsInput: Boolean
+
     fun frame(): TerminalFrame?
 
     fun sendText(text: String)

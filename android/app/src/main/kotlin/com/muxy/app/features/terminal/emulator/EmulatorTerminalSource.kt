@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream
 class EmulatorTerminalSource(
     private val sink: (ByteArray) -> Unit,
     private val clipboard: (String) -> Unit,
+    private val canSend: () -> Boolean = { true },
     private val scrollForwarder: (Double) -> Boolean = { false },
     private val onResize: (TerminalGridSize) -> Unit = {},
 ) : TerminalSource {
@@ -28,6 +29,9 @@ class EmulatorTerminalSource(
     private val output = Output()
     private var emulator: TerminalEmulator? = null
     private var batch: ByteArrayOutputStream? = null
+
+    override val acceptsInput: Boolean
+        get() = emulator != null && canSend()
 
     override fun frame(): TerminalFrame? = emulator?.let(EmulatorFrameMapper::frame)
 

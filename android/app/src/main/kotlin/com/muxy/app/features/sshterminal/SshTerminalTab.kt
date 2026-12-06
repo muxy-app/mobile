@@ -32,6 +32,7 @@ class SshTerminalTab(
         EmulatorTerminalSource(
             sink = { session.send(it) },
             clipboard = { if (session.state.value == SshConnectionState.Connected) clipboard.copy(it) },
+            canSend = { session.state.value == SshConnectionState.Connected },
             onResize = { session.resize(it) },
         )
 

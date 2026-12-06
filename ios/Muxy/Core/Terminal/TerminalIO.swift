@@ -8,6 +8,7 @@ protocol TerminalIO: AnyObject {
     var activeModifier: TerminalModifier { get }
     var modifierArmed: Bool { get }
     var canCopySelection: Bool { get }
+    var composer: TerminalComposer { get }
     var onModifierStateChange: ((TerminalModifier, Bool) -> Void)? { get set }
 
     func attach(_ view: TerminalView)
@@ -17,6 +18,7 @@ protocol TerminalIO: AnyObject {
     func sendText(_ text: String)
     func sendKey(_ key: TerminalKey)
     func paste()
+    func submitComposer()
     func copySelection()
     func setModifierArmed(_ armed: Bool)
     func selectModifier(_ modifier: TerminalModifier)
