@@ -74,6 +74,7 @@ android {
 
     packaging {
         resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        resources.pickFirsts += "META-INF/LICENSE.md"
     }
 
     testOptions {
