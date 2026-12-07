@@ -24,7 +24,8 @@ class TerminalComposer {
         draft = text
     }
 
-    fun clear() {
+    fun finishSending() {
         draft = ""
+        isOpen = false
     }
 }

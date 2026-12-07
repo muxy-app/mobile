@@ -112,7 +112,7 @@ final class SSHTerminalSession: TerminalIO {
         guard composer.canSend, state == .connected else { return }
         let bracketedPaste = view?.getTerminal().bracketedPasteMode ?? false
         transmit(TerminalComposer.payload(for: composer.draft, bracketedPaste: bracketedPaste))
-        composer.clear()
+        composer.finishSending()
     }
 
     func copySelection() {

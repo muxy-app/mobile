@@ -122,6 +122,11 @@ final class FollowAwareTerminalView: TerminalView {
     weak var viewportHost: TerminalViewportHostView?
 
     private let accessoryBar = TerminalAccessoryBar()
+
+    var accessoryFloatingHeight: CGFloat {
+        accessoryBar.floatingHeight
+    }
+
     private var pagerFrame: CGRect?
     private var keyboardHidden = false
     private var protectedContentOffset: CGPoint?

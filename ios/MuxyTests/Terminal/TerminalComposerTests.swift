@@ -20,6 +20,15 @@ struct TerminalComposerTests {
         #expect(composer.draft == "Fix the tests")
     }
 
+    @Test func finishingASendClearsTheDraftAndClosesTheComposer() {
+        let composer = TerminalComposer()
+        composer.toggle()
+        composer.draft = "Ship it"
+        composer.finishSending()
+        #expect(composer.draft.isEmpty)
+        #expect(!composer.isOpen)
+    }
+
     @Test func onlyBlankDraftsCannotBeSent() {
         let composer = TerminalComposer()
         composer.draft = " \n\t"
@@ -92,6 +101,43 @@ struct TerminalAccessoryModelComposerTests {
         #expect(!model.composerFocused)
         model.toggleKeyboard()
         #expect(toggled == 1)
+    }
+
+    @Test func aSuccessfulSendHandsFocusBackToTheTerminal() {
+        let model = TerminalAccessoryModel()
+        let composer = TerminalComposer()
+        model.composer = composer
+        var focusedTerminal = 0
+        model.onFocusTerminal = { focusedTerminal += 1 }
+        model.onComposerSend = { composer.finishSending() }
+        model.toggleComposer()
+        composer.draft = "Ship it"
+        model.sendComposer()
+        #expect(!composer.isOpen)
+        #expect(!model.composerFocused)
+        #expect(focusedTerminal == 1)
+    }
+
+    @Test func aFailedSendKeepsTheComposerFocused() {
+        let model = TerminalAccessoryModel()
+        let composer = TerminalComposer()
+        model.composer = composer
+        var focusedTerminal = 0
+        model.onFocusTerminal = { focusedTerminal += 1 }
+        model.onComposerSend = {}
+        model.toggleComposer()
+        composer.draft = "Keep me"
+        model.sendComposer()
+        #expect(composer.isOpen)
+        #expect(model.composerFocused)
+        #expect(focusedTerminal == 0)
+    }
+
+    @Test func onlyTheComposerCountsAsFloatingHeight() {
+        let model = TerminalAccessoryModel()
+        #expect(model.floatingHeight == 0)
+        model.updateContentHeight(TerminalAccessoryBar.keysHeight + 64)
+        #expect(model.floatingHeight == 64)
     }
 
     @Test func theBarNeverShrinksBelowTheKeys() {

@@ -177,7 +177,11 @@ final class TerminalViewportHostView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func syncKeyboardOffset() {
-        let nextOffset = TerminalViewportState.keyboardOverlap(in: bounds, keyboardFrame: keyboardLayoutGuide.layoutFrame)
+        let nextOffset = TerminalViewportState.keyboardOverlap(
+            in: bounds,
+            keyboardFrame: keyboardLayoutGuide.layoutFrame,
+            floatingHeight: terminalView.accessoryFloatingHeight
+        )
         if abs(nextOffset - viewportState.keyboardOffset) > 0.5 {
             stopMomentum()
             viewportState.updateKeyboardOffset(nextOffset, isAtBottom: TerminalScrollOffset.isAtBottom(terminalView))

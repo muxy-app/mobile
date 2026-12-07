@@ -51,6 +51,17 @@ final class TerminalAccessoryModel: ObservableObject {
         onFocusTerminal?()
     }
 
+    func sendComposer() {
+        onComposerSend?()
+        guard let composer, !composer.isOpen, composerFocused else { return }
+        composerFocused = false
+        onFocusTerminal?()
+    }
+
+    var floatingHeight: CGFloat {
+        contentHeight - TerminalAccessoryBar.keysHeight
+    }
+
     func updateContentHeight(_ height: CGFloat) {
         let next = max(TerminalAccessoryBar.keysHeight, height.rounded(.up))
         guard abs(next - contentHeight) > 0.5 else { return }
@@ -145,6 +156,7 @@ final class TerminalAccessoryBar: UIInputView {
     var modifierArmed: Bool { model.modifierArmed }
     var activeModifier: TerminalModifier { model.activeModifier }
     var canCopySelection: Bool { model.canCopySelection }
+    var floatingHeight: CGFloat { model.floatingHeight }
 
     func setKeyboardVisible(_ visible: Bool) {
         model.keyboardVisible = visible
@@ -186,6 +198,10 @@ final class TerminalAccessoryBar: UIInputView {
         super.layoutSubviews()
     }
 
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: model.contentHeight)
+    }
+
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         hostingController.view.frame.contains(point)
     }
@@ -197,7 +213,6 @@ final class TerminalAccessoryBar: UIInputView {
     private var alignedPage: CGRect?
     private lazy var contentLeading = hostingController.view.leadingAnchor.constraint(equalTo: leadingAnchor)
     private lazy var contentTrailing = hostingController.view.trailingAnchor.constraint(equalTo: trailingAnchor)
-    private lazy var contentHeight = heightAnchor.constraint(equalToConstant: Self.keysHeight)
 
     init() {
         hostingController = UIHostingController(rootView: TerminalAccessoryView(model: model))
@@ -205,10 +220,10 @@ final class TerminalAccessoryBar: UIInputView {
             frame: CGRect(x: 0, y: 0, width: 0, height: Self.keysHeight),
             inputViewStyle: .default
         )
-        autoresizingMask = [.flexibleWidth]
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
         allowsSelfSizing = true
         setupHostingView()
-        model.onContentHeightChange = { [weak self] height in self?.resize(to: height) }
+        model.onContentHeightChange = { [weak self] _ in self?.invalidateIntrinsicContentSize() }
     }
 
     @available(*, unavailable)
@@ -228,14 +243,7 @@ final class TerminalAccessoryBar: UIInputView {
             contentTrailing,
             hostingController.view.topAnchor.constraint(equalTo: topAnchor),
             hostingController.view.bottomAnchor.constraint(equalTo: bottomAnchor),
-            contentHeight,
         ])
-    }
-
-    private func resize(to height: CGFloat) {
-        contentHeight.constant = height
-        invalidateIntrinsicContentSize()
-        setNeedsLayout()
     }
 
     private func applyContentInsets() {
@@ -276,7 +284,7 @@ struct TerminalAccessoryView: View {
                 TerminalComposerField(
                     composer: composer,
                     isFocused: $model.composerFocused,
-                    onSend: { model.onComposerSend?() }
+                    onSend: { model.sendComposer() }
                 )
             }
             keysRow

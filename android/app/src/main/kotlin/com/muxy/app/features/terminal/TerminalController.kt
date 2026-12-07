@@ -140,7 +140,7 @@ class TerminalController(
             show(PASTE_TOO_LARGE)
             return
         }
-        composer.clear()
+        composer.finishSending()
         returnToLive()
         source.send(CLEAR_LINE)
         source.paste(text)

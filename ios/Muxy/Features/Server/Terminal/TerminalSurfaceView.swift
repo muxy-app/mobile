@@ -199,7 +199,11 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     private func syncKeyboardOffset() {
-        let nextOffset = TerminalViewportState.keyboardOverlap(in: bounds, keyboardFrame: keyboardLayoutGuide.layoutFrame)
+        let nextOffset = TerminalViewportState.keyboardOverlap(
+            in: bounds,
+            keyboardFrame: keyboardLayoutGuide.layoutFrame,
+            floatingHeight: accessoryBar.floatingHeight
+        )
         guard abs(nextOffset - viewportState.keyboardOffset) > 0.5 else { return }
         stopMomentum()
         historyPullDistance = 0

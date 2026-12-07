@@ -23,6 +23,7 @@ class TerminalComposerTest {
     private fun TestScope.controller(draft: String): TerminalController =
         TerminalController(source, backgroundScope).also {
             it.display = display
+            it.composer.toggle()
             it.composer.edit(draft)
         }
 
@@ -69,6 +70,7 @@ class TerminalComposerTest {
                 source.inputs,
             )
             assertEquals("", controller.composer.draft)
+            assertFalse(controller.composer.isOpen)
             assertEquals(listOf(PREPARE, REFRESH), display.events)
         }
 
@@ -89,6 +91,7 @@ class TerminalComposerTest {
             controller.submitComposer()
             assertTrue(source.inputs.isEmpty())
             assertEquals("Keep me", controller.composer.draft)
+            assertTrue(controller.composer.isOpen)
             assertEquals(TerminalController.COMPOSER_OFFLINE, controller.notice.value)
         }
 

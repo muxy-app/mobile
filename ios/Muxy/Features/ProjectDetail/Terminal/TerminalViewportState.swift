@@ -15,9 +15,9 @@ struct TerminalViewportState {
     static let keyboardGap: CGFloat = 10
     static let keyboardSpacing = keyboardGap + contentInset
 
-    static func keyboardOverlap(in bounds: CGRect, keyboardFrame: CGRect) -> CGFloat {
+    static func keyboardOverlap(in bounds: CGRect, keyboardFrame: CGRect, floatingHeight: CGFloat = 0) -> CGFloat {
         guard keyboardFrame != .zero else { return 0 }
-        let overlap = bounds.maxY - keyboardFrame.minY
+        let overlap = bounds.maxY - keyboardFrame.minY - max(0, floatingHeight)
         guard overlap > 0 else { return 0 }
         return min(bounds.height, overlap + keyboardSpacing)
     }

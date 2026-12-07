@@ -31,11 +31,11 @@ struct TerminalComposerField: View {
         Button(action: onSend) {
             Image(systemName: "arrow.up")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color(uiColor: .systemBackground))
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.tint(.accentColor).interactive(), in: Circle())
+        .glassEffect(.regular.tint(.primary).interactive(), in: Circle())
         .disabled(!composer.canSend)
         .opacity(composer.canSend ? 1 : 0.45)
         .accessibilityLabel("Send to Terminal")

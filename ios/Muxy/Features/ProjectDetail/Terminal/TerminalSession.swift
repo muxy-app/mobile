@@ -295,7 +295,7 @@ final class TerminalSession: TerminalIO, TerminalScrollForwarding {
         guard composer.canSend, canTransmit else { return }
         let bracketedPaste = view?.getTerminal().bracketedPasteMode ?? false
         transmit(TerminalComposer.payload(for: composer.draft, bracketedPaste: bracketedPaste))
-        composer.clear()
+        composer.finishSending()
     }
 
     func setTitle(_ title: String) {

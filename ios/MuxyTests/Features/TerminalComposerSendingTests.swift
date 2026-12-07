@@ -42,6 +42,7 @@ struct TerminalComposerSendingTests {
 
     @Test func sendingClearsTheLinePastesTheDraftAndPressesEnter() async throws {
         let live = try await liveTerminal()
+        live.terminal.composer.toggle()
         live.terminal.composer.draft = "Refactor this\nand add tests"
         live.terminal.setModifierArmed(true)
         live.terminal.submitComposer()
@@ -51,6 +52,7 @@ struct TerminalComposerSendingTests {
             "key:enter",
         ])
         #expect(live.terminal.composer.draft.isEmpty)
+        #expect(!live.terminal.composer.isOpen)
         #expect(live.terminal.modifierArmed)
     }
 
@@ -71,9 +73,11 @@ struct TerminalComposerSendingTests {
             schedule: ReconnectSchedule(initialDelays: [.milliseconds(5)], steadyDelay: .milliseconds(5), afterRestart: .milliseconds(5))
         )
         let terminal = TerminalController(projectID: "muxy", sessionID: 1, server: server)
+        terminal.composer.toggle()
         terminal.composer.draft = "Keep me"
         terminal.submitComposer()
         #expect(terminal.composer.draft == "Keep me")
+        #expect(terminal.composer.isOpen)
         #expect(terminal.notice == TerminalController.composerOfflineNotice)
     }
 

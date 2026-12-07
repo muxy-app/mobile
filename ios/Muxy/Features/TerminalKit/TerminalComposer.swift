@@ -15,8 +15,9 @@ final class TerminalComposer {
         isOpen.toggle()
     }
 
-    func clear() {
+    func finishSending() {
         draft = ""
+        isOpen = false
     }
 
     nonisolated static let clearLine = TerminalKeyStroke(.character("u"), modifiers: .control)

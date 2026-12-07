@@ -21,6 +21,18 @@ struct KeyboardOverlapTests {
         #expect(TerminalViewportState.keyboardOverlap(in: bounds, keyboardFrame: keyboard) == 100 + TerminalViewportState.keyboardSpacing)
     }
 
+    @Test func aFloatingComposerDoesNotAddToTheOverlap() {
+        let keyboard = CGRect(x: 0, y: 430, width: 390, height: 370)
+
+        #expect(TerminalViewportState.keyboardOverlap(in: bounds, keyboardFrame: keyboard, floatingHeight: 70) == 100 + TerminalViewportState.keyboardSpacing)
+    }
+
+    @Test func aFloatingComposerAloneDoesNotOverlap() {
+        let keyboard = CGRect(x: 0, y: 560, width: 390, height: 240)
+
+        #expect(TerminalViewportState.keyboardOverlap(in: bounds, keyboardFrame: keyboard, floatingHeight: 70) == 0)
+    }
+
     @Test func overlapNeverExceedsTheTerminalHeight() {
         let keyboard = CGRect(x: 0, y: -50, width: 390, height: 900)
 

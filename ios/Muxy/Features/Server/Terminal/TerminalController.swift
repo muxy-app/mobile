@@ -287,7 +287,7 @@ final class TerminalController: Identifiable, TabStripItem {
             show(notice: Self.pasteTooLargeNotice)
             return
         }
-        composer.clear()
+        composer.finishSending()
         returnToLive()
         channel.send(key: TerminalComposer.clearLine.sdkKey, modifiers: TerminalComposer.clearLine.sdkModifiers)
         channel.paste(text)

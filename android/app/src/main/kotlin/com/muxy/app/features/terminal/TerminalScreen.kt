@@ -134,35 +134,35 @@ fun TerminalScreen(
             if (mode == TerminalMode.HISTORY || !following) {
                 BackToLiveButton(Modifier.align(Alignment.End), controller::returnToLive)
             }
-            Column(
+            if (composer.isOpen) {
+                TerminalComposerPanel(
+                    composer = composer,
+                    focusRequested = composerFocusRequested,
+                    onFocusHandled = { composerFocusRequested = false },
+                    onSend = {
+                        controller.submitComposer()
+                        if (!composer.isOpen && imeVisible) handle.focusTerminal()
+                    },
+                    background = theme.groupedBackground,
+                    foreground = theme.foreground,
+                )
+            }
+            TerminalAccessoryBar(
+                sticky = sticky,
+                canCopy = handle.canCopy,
+                canAttachImages = controller.acceptsImages,
+                keyboardVisible = imeVisible,
+                composerOpen = composer.isOpen,
+                background = theme.groupedBackground,
+                foreground = theme.foreground,
+                actions = handle,
                 modifier =
                     Modifier.onGloballyPositioned {
                         val top = it.boundsInWindow().top
                         barTop = top
                         handle.barPlaced(top)
                     },
-            ) {
-                if (composer.isOpen) {
-                    TerminalComposerPanel(
-                        composer = composer,
-                        focusRequested = composerFocusRequested,
-                        onFocusHandled = { composerFocusRequested = false },
-                        onSend = controller::submitComposer,
-                        background = theme.groupedBackground,
-                        foreground = theme.foreground,
-                    )
-                }
-                TerminalAccessoryBar(
-                    sticky = sticky,
-                    canCopy = handle.canCopy,
-                    canAttachImages = controller.acceptsImages,
-                    keyboardVisible = imeVisible,
-                    composerOpen = composer.isOpen,
-                    background = theme.groupedBackground,
-                    foreground = theme.foreground,
-                    actions = handle,
-                )
-            }
+            )
         }
         TerminalNotices(
             canFitToPhone = canFitToPhone,
