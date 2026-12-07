@@ -60,6 +60,9 @@ class FakeTerminalSource(
 ) : TerminalSource {
     override var listener: TerminalSourceListener? = null
 
+    override var acceptsInput = true
+
+    val inputs = mutableListOf<Any>()
     val texts = mutableListOf<String>()
     val strokes = mutableListOf<TerminalKeyStroke>()
     val pastes = mutableListOf<String>()
@@ -72,14 +75,17 @@ class FakeTerminalSource(
 
     override fun sendText(text: String) {
         texts += text
+        inputs += text
     }
 
     override fun send(stroke: TerminalKeyStroke) {
         strokes += stroke
+        inputs += stroke
     }
 
     override fun paste(text: String) {
         pastes += text
+        inputs += FakePaste(text)
     }
 
     override fun resize(size: TerminalGridSize) {
@@ -102,6 +108,10 @@ class FakeTerminalSource(
         return scrollback
     }
 }
+
+data class FakePaste(
+    val text: String,
+)
 
 class RecordingDisplay : TerminalDisplay {
     val events = mutableListOf<String>()

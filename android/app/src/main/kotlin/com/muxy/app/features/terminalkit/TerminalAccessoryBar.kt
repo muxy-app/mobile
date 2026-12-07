@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
@@ -50,6 +52,8 @@ interface TerminalAccessoryActions {
     fun selectModifier(modifier: TerminalModifier)
 
     fun toggleKeyboard()
+
+    fun toggleComposer()
 }
 
 object TerminalAccessoryBarDefaults {
@@ -62,6 +66,7 @@ fun TerminalAccessoryBar(
     canCopy: Boolean,
     canAttachImages: Boolean,
     keyboardVisible: Boolean,
+    composerOpen: Boolean,
     background: Color,
     foreground: Color,
     actions: TerminalAccessoryActions,
@@ -88,6 +93,18 @@ fun TerminalAccessoryBar(
             }
             SYMBOLS.forEach { symbol -> TextKey(symbol, foreground) { actions.text(symbol) } }
         }
+        IconKey(
+            icon = R.drawable.ic_edit,
+            label = if (composerOpen) HIDE_COMPOSER else SHOW_COMPOSER,
+            foreground = foreground,
+            enabled = true,
+            modifier =
+                Modifier
+                    .clip(CircleShape)
+                    .background(foreground.copy(alpha = if (composerOpen) SELECTED_ALPHA else CONTROL_ALPHA))
+                    .semantics { selected = composerOpen },
+            onClick = actions::toggleComposer,
+        )
         IconKey(
             icon = if (keyboardVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard,
             label = if (keyboardVisible) HIDE_KEYBOARD else SHOW_KEYBOARD,
@@ -170,7 +187,10 @@ private const val COPY = "Copy"
 private const val ATTACH_IMAGE = "Attach Image"
 private const val HIDE_KEYBOARD = "Hide Keyboard"
 private const val SHOW_KEYBOARD = "Show Keyboard"
+private const val SHOW_COMPOSER = "Show Composer"
+private const val HIDE_COMPOSER = "Hide Composer"
 private const val CONTROL_ALPHA = 0.1f
+private const val SELECTED_ALPHA = 0.28f
 private const val DISABLED_ALPHA = 0.45f
 private const val KEY_TEXT_SIZE = 14
 private val SYMBOLS = listOf("~", "|", "/", "-")

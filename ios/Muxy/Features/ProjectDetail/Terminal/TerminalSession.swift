@@ -24,6 +24,7 @@ final class TerminalSession: TerminalIO, TerminalScrollForwarding {
     private(set) var activeModifier: TerminalModifier = .ctrl
     private(set) var modifierArmed = false
 
+    @ObservationIgnored let composer = TerminalComposer()
     @ObservationIgnored var onModifierStateChange: ((TerminalModifier, Bool) -> Void)?
     @ObservationIgnored private weak var view: TerminalView?
     @ObservationIgnored private let channel: TerminalChannel
@@ -290,6 +291,13 @@ final class TerminalSession: TerminalIO, TerminalScrollForwarding {
         transmit(Array(text.utf8))
     }
 
+    func submitComposer() {
+        guard composer.canSend, canTransmit else { return }
+        let bracketedPaste = view?.getTerminal().bracketedPasteMode ?? false
+        transmit(TerminalComposer.payload(for: composer.draft, bracketedPaste: bracketedPaste))
+        composer.finishSending()
+    }
+
     func setTitle(_ title: String) {
         self.title = TerminalTitle.sanitized(title)
     }
@@ -311,9 +319,12 @@ final class TerminalSession: TerminalIO, TerminalScrollForwarding {
         rearmTakeover()
     }
 
+    private var canTransmit: Bool {
+        ownership == .owned || ownership == .takingOver
+    }
+
     private func transmit(_ bytes: [UInt8]) {
-        guard !bytes.isEmpty else { return }
-        guard ownership == .owned || ownership == .takingOver else { return }
+        guard !bytes.isEmpty, canTransmit else { return }
         Log.terminal.debug("transmit \(bytes.count, privacy: .public) bytes for pane \(self.paneID.uuidString, privacy: .public) ownership=\(String(describing: self.ownership), privacy: .public)")
         Task { [channel, paneID] in
             let params = TerminalInputParams(paneID: paneID.uuidString, bytes: Data(bytes))

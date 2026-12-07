@@ -16,6 +16,7 @@ final class SSHTerminalSession: TerminalIO {
     private(set) var modifierArmed = false
     private(set) var state: SSHConnectionState = .idle
 
+    @ObservationIgnored let composer = TerminalComposer()
     @ObservationIgnored var onModifierStateChange: ((TerminalModifier, Bool) -> Void)?
     @ObservationIgnored private weak var view: TerminalView?
     @ObservationIgnored private let session: SSHSession
@@ -105,6 +106,13 @@ final class SSHTerminalSession: TerminalIO {
     func paste() {
         guard let text = UIPasteboard.general.string, !text.isEmpty else { return }
         transmit(Array(text.utf8))
+    }
+
+    func submitComposer() {
+        guard composer.canSend, state == .connected else { return }
+        let bracketedPaste = view?.getTerminal().bracketedPasteMode ?? false
+        transmit(TerminalComposer.payload(for: composer.draft, bracketedPaste: bracketedPaste))
+        composer.finishSending()
     }
 
     func copySelection() {

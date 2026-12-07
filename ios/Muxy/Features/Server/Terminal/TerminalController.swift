@@ -52,6 +52,7 @@ final class TerminalController: Identifiable, TabStripItem {
     private(set) var sendingImagesNotice: String?
     private(set) var canFitToPhone = false
 
+    @ObservationIgnored let composer = TerminalComposer()
     @ObservationIgnored weak var server: ServerController?
     @ObservationIgnored weak var display: (any TerminalDisplay)?
     @ObservationIgnored var onModifierStateChange: ((TerminalModifier, Bool) -> Void)?
@@ -267,12 +268,34 @@ final class TerminalController: Identifiable, TabStripItem {
 
     func paste(_ text: String) {
         guard let channel, !text.isEmpty else { return }
-        guard text.utf8.count <= Self.maximumInputBytes - Self.bracketedPasteWrapperBytes else {
-            show(notice: "That text is too large to paste. The limit is 1 MB.")
+        guard Self.fitsInOnePaste(text) else {
+            show(notice: Self.pasteTooLargeNotice)
             return
         }
         returnToLive()
         channel.paste(text)
+    }
+
+    func submitComposer() {
+        guard composer.canSend else { return }
+        let text = composer.draft
+        guard let channel else {
+            show(notice: Self.composerOfflineNotice)
+            return
+        }
+        guard Self.fitsInOnePaste(text) else {
+            show(notice: Self.pasteTooLargeNotice)
+            return
+        }
+        composer.finishSending()
+        returnToLive()
+        channel.send(key: TerminalComposer.clearLine.sdkKey, modifiers: TerminalComposer.clearLine.sdkModifiers)
+        channel.paste(text)
+        channel.send(key: .enter, modifiers: Self.noModifiers)
+    }
+
+    private static func fitsInOnePaste(_ text: String) -> Bool {
+        text.utf8.count <= maximumInputBytes - bracketedPasteWrapperBytes
     }
 
     func sendImages(loadedBy load: @escaping () async -> [TerminalImage]) {
@@ -502,6 +525,8 @@ final class TerminalController: Identifiable, TabStripItem {
 
     private static let noModifiers = Modifiers(shift: false, alt: false, control: false)
     static let preparingImagesNotice = "Preparing…"
+    static let pasteTooLargeNotice = "That text is too large to paste. The limit is 1 MB."
+    static let composerOfflineNotice = "Can't send to this terminal right now. Your draft is kept."
     static let busySendingImagesNotice = "Still sending the previous images."
     static let unreadableImageNotice = "That image can't be sent."
     static let imageTooLargeNotice = "That image is too large to send. The limit is 100 MB."

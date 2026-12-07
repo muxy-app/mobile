@@ -76,6 +76,7 @@ class TerminalSession(
         EmulatorTerminalSource(
             sink = ::transmit,
             clipboard = { text -> if (mutableOwnership.value == TerminalOwnership.Owned) clipboard.copy(text) },
+            canSend = { canSend },
             scrollForwarder = ::forwardTerminalScroll,
             onResize = ::gridDidChange,
         )

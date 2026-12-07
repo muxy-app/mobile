@@ -21,6 +21,8 @@ class TerminalSurfaceHandle(
 
     var onPickImages: (() -> Unit)? = null
 
+    var onToggleComposer: (() -> Unit)? = null
+
     var occlusionSpacing = 0f
         set(value) {
             if (field == value) return
@@ -91,6 +93,14 @@ class TerminalSurfaceHandle(
 
     override fun toggleKeyboard() {
         view?.toggleKeyboard(keyboardVisible)
+    }
+
+    override fun toggleComposer() {
+        onToggleComposer?.invoke()
+    }
+
+    fun focusTerminal() {
+        view?.toggleKeyboard(false)
     }
 
     private fun updateOcclusion() {

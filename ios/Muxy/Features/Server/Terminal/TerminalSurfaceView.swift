@@ -109,6 +109,7 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
             displayLink?.stop()
             displayLink = nil
             Log.terminal.debug("focus: surface left window, active=\(self.isActive, privacy: .public)")
+            accessoryBar.endComposerEditing()
             input.resignFirstResponder()
             return
         }
@@ -137,6 +138,7 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     private func releaseFocusUnlessTakenOver() {
+        accessoryBar.endComposerEditing()
         guard input.isFirstResponder else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.isActive, self.input.isFirstResponder else { return }
@@ -197,7 +199,11 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     private func syncKeyboardOffset() {
-        let nextOffset = TerminalViewportState.keyboardOverlap(in: bounds, keyboardFrame: keyboardLayoutGuide.layoutFrame)
+        let nextOffset = TerminalViewportState.keyboardOverlap(
+            in: bounds,
+            keyboardFrame: keyboardLayoutGuide.layoutFrame,
+            floatingHeight: accessoryBar.floatingHeight
+        )
         guard abs(nextOffset - viewportState.keyboardOffset) > 0.5 else { return }
         stopMomentum()
         historyPullDistance = 0
@@ -431,6 +437,10 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         accessoryBar.onModifierToggle = { [weak self] armed in self?.controller.setModifierArmed(armed) }
         accessoryBar.onModifierChange = { [weak self] modifier in self?.controller.selectModifier(modifier) }
         accessoryBar.onKeyboardToggle = { [weak self] in self?.toggleSoftKeyboard() }
+        accessoryBar.onKeyboardHide = { [weak self] in self?.hideSoftKeyboard() }
+        accessoryBar.onFocusTerminal = { [weak self] in self?.input.becomeFirstResponder() }
+        accessoryBar.onComposerSend = { [weak self] in self?.controller.submitComposer() }
+        accessoryBar.setComposer(controller.composer)
         controller.onModifierStateChange = { [weak self] modifier, armed in
             self?.accessoryBar.syncActiveModifier(modifier)
             self?.accessoryBar.syncModifierArmed(armed)
@@ -706,6 +716,12 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         }
         input.toggleSoftKeyboard()
         accessoryBar.setKeyboardVisible(!input.softKeyboardHidden)
+    }
+
+    private func hideSoftKeyboard() {
+        input.setSoftKeyboardHidden(true)
+        accessoryBar.setKeyboardVisible(false)
+        input.becomeFirstResponder()
     }
 
     private func cell(at point: CGPoint) -> TerminalCellPosition? {

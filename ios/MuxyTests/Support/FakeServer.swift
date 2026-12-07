@@ -40,6 +40,7 @@ final class FakeTerminalChannel: ServerTerminalChannel {
         var screen: Screen
         var sent: [String] = []
         var pastes: [String] = []
+        var inputs: [String] = []
         var uploads: [String] = []
         var pastedPaths: [[String]] = []
         var uploadFailure: MobileError?
@@ -59,6 +60,10 @@ final class FakeTerminalChannel: ServerTerminalChannel {
 
     var pastes: [String] {
         state.withLock { $0.pastes }
+    }
+
+    var inputs: [String] {
+        state.withLock { $0.inputs }
     }
 
     var uploads: [String] {
@@ -94,16 +99,25 @@ final class FakeTerminalChannel: ServerTerminalChannel {
     }
 
     func send(text: String) {
-        state.withLock { $0.sent.append("text:\(text)") }
+        state.withLock { state in
+            state.sent.append("text:\(text)")
+            state.inputs.append("text:\(text)")
+        }
     }
 
     func send(key: Key, modifiers: Modifiers) {
         let control = modifiers.control ? "ctrl+" : ""
-        state.withLock { $0.sent.append("key:\(control)\(key)") }
+        state.withLock { state in
+            state.sent.append("key:\(control)\(key)")
+            state.inputs.append("key:\(control)\(key)")
+        }
     }
 
     func paste(_ text: String) {
-        state.withLock { $0.pastes.append(text) }
+        state.withLock { state in
+            state.pastes.append(text)
+            state.inputs.append("paste:\(text)")
+        }
     }
 
     func upload(name: String, bytes: Data) async throws -> String {
