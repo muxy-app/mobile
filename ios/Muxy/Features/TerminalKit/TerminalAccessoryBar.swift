@@ -47,137 +47,6 @@ final class TerminalAccessoryModel: ObservableObject {
     }
 }
 
-final class TerminalAccessoryBar: UIInputView {
-    var onKey: ((TerminalKey) -> Void)? {
-        get { model.onKey }
-        set { model.onKey = newValue }
-    }
-
-    var onText: ((String) -> Void)? {
-        get { model.onText }
-        set { model.onText = newValue }
-    }
-
-    var onModifierToggle: ((Bool) -> Void)? {
-        get { model.onModifierToggle }
-        set { model.onModifierToggle = newValue }
-    }
-
-    var onModifierChange: ((TerminalModifier) -> Void)? {
-        get { model.onModifierChange }
-        set { model.onModifierChange = newValue }
-    }
-
-    var onKeyboardToggle: (() -> Void)? {
-        get { model.onKeyboardToggle }
-        set { model.onKeyboardToggle = newValue }
-    }
-
-    var onPaste: (() -> Void)? {
-        get { model.onPaste }
-        set { model.onPaste = newValue }
-    }
-
-    var onCopy: (() -> Void)? {
-        get { model.onCopy }
-        set { model.onCopy = newValue }
-    }
-
-    var onAttachImages: (() -> Void)? {
-        get { model.onAttachImages }
-        set { model.onAttachImages = newValue }
-    }
-
-    var modifierArmed: Bool { model.modifierArmed }
-    var activeModifier: TerminalModifier { model.activeModifier }
-    var canCopySelection: Bool { model.canCopySelection }
-
-    func setKeyboardVisible(_ visible: Bool) {
-        model.keyboardVisible = visible
-    }
-
-    func setCanCopySelection(_ enabled: Bool) {
-        model.canCopySelection = enabled
-    }
-
-    func setCanAttachImages(_ enabled: Bool) {
-        model.canAttachImages = enabled
-    }
-
-    func syncModifierArmed(_ armed: Bool) {
-        model.syncModifierArmed(armed)
-    }
-
-    func syncActiveModifier(_ modifier: TerminalModifier) {
-        model.syncActiveModifier(modifier)
-    }
-
-    func alignContent(toPage page: CGRect?, in window: UIWindow?) {
-        let screenPage = Self.screenRect(of: page, in: window)
-        guard screenPage != alignedPage else { return }
-        alignedPage = screenPage
-        setNeedsLayout()
-    }
-
-    override func layoutSubviews() {
-        applyContentInsets()
-        super.layoutSubviews()
-    }
-
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        hostingController.view.frame.contains(point)
-    }
-
-    private let model = TerminalAccessoryModel()
-    private let hostingController: UIHostingController<TerminalAccessoryView>
-    private var alignedPage: CGRect?
-    private lazy var contentLeading = hostingController.view.leadingAnchor.constraint(equalTo: leadingAnchor)
-    private lazy var contentTrailing = hostingController.view.trailingAnchor.constraint(equalTo: trailingAnchor)
-
-    init() {
-        hostingController = UIHostingController(rootView: TerminalAccessoryView(model: model))
-        super.init(
-            frame: CGRect(x: 0, y: 0, width: 0, height: 72),
-            inputViewStyle: .default
-        )
-        autoresizingMask = [.flexibleWidth]
-        allowsSelfSizing = true
-        setupHostingView()
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    private func setupHostingView() {
-        backgroundColor = .clear
-
-        hostingController.view.translatesAutoresizingMaskIntoConstraints = false
-        hostingController.view.backgroundColor = .clear
-        hostingController.sizingOptions = .preferredContentSize
-        addSubview(hostingController.view)
-        NSLayoutConstraint.activate([
-            contentLeading,
-            contentTrailing,
-            hostingController.view.topAnchor.constraint(equalTo: topAnchor),
-            hostingController.view.bottomAnchor.constraint(equalTo: bottomAnchor),
-            heightAnchor.constraint(equalToConstant: 72),
-        ])
-    }
-
-    private func applyContentInsets() {
-        let insets = TerminalAccessoryInsets(page: alignedPage, bar: Self.screenRect(of: bounds, in: self))
-        contentLeading.constant = insets.leading
-        contentTrailing.constant = -insets.trailing
-    }
-
-    private static func screenRect(of rect: CGRect?, in view: UIView?) -> CGRect? {
-        guard let rect, let view, let space = view.window?.windowScene?.screen.coordinateSpace else { return nil }
-        return view.convert(rect, to: space)
-    }
-}
-
 nonisolated struct TerminalAccessoryInsets: Equatable {
     let leading: CGFloat
     let trailing: CGFloat
@@ -194,6 +63,8 @@ nonisolated struct TerminalAccessoryInsets: Equatable {
 }
 
 struct TerminalAccessoryView: View {
+    static let height: CGFloat = 72
+
     @ObservedObject var model: TerminalAccessoryModel
 
     private var fg: SwiftUI.Color { .primary }
@@ -207,7 +78,6 @@ struct TerminalAccessoryView: View {
                 model.onKey?(key)
             }
         }
-        .padding(.horizontal, PageMargin.horizontal)
         .padding(.vertical, 10)
     }
 

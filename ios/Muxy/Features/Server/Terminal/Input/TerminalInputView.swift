@@ -30,7 +30,6 @@ final class TerminalInputView: UIView, UITextInput {
 
     private var state = TerminalTextInputState()
     private let repeater = KeyRepeater()
-    private var accessory: UIView?
     private var isSoftKeyboardHidden = false
     private let hiddenKeyboard = UIView(frame: .zero)
 
@@ -49,20 +48,12 @@ final class TerminalInputView: UIView, UITextInput {
         true
     }
 
-    override var inputAccessoryView: UIView? {
-        accessory
-    }
-
     override var inputView: UIView? {
         isSoftKeyboardHidden ? hiddenKeyboard : nil
     }
 
     var softKeyboardHidden: Bool {
         isSoftKeyboardHidden
-    }
-
-    func setAccessory(_ view: UIView) {
-        accessory = view
     }
 
     func setSoftKeyboardHidden(_ hidden: Bool) {

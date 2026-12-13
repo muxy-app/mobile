@@ -4,14 +4,12 @@ import QuartzCore
 import UIKit
 import UniformTypeIdentifiers
 
-final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
-    var onKeyboardOffsetChange: ((CGFloat) -> Void)?
+final class TerminalSurfaceView: UIView, TerminalIslandViewport, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     var onPickImages: (() -> Void)?
 
     private let controller: TerminalController
     private let scrollView = UIScrollView()
     private let keyboardOcclusionView = UIView()
-    private let keyboardGuideProbe = UIView()
     private lazy var viewportPanGesture = TerminalSurfacePanGestureRecognizer(
         target: self,
         action: #selector(handleViewportPan)
@@ -23,7 +21,6 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     private var pendingTerminalSize: CGSize?
     private var terminalSizeConfirmationScheduled = false
     private var cursorFrame: CGRect?
-    private var lastReportedKeyboardOffset: CGFloat = 0
     private var momentumDriver: DisplayLinkDriver?
     private var momentumVelocity: CGFloat = 0
     private var momentumTimestamp: CFTimeInterval = 0
@@ -32,7 +29,7 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     private var wheelLocation: CGPoint = .zero
     private let canvas: TerminalCanvasView
     private let input = TerminalInputView()
-    private let accessoryBar = TerminalAccessoryBar()
+    let accessoryBar = TerminalAccessoryModel()
     private var displayLink: DisplayLinkDriver?
     private var editMenu: UIEditMenuInteraction?
     private var theme: ThemePalette
@@ -51,13 +48,12 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     private var selection: TerminalSelection? {
         didSet {
             canvas.selection = selection
-            accessoryBar.setCanCopySelection(selection != nil)
+            accessoryBar.canCopySelection = selection != nil
         }
     }
 
     private var autoFocus = false
     private var isActive = false
-    private var pagerFrame: CGRect?
 
     init(controller: TerminalController, theme: ThemePalette, useNerdFont: Bool) {
         self.controller = controller
@@ -90,11 +86,6 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         applyTheme()
     }
 
-    func alignAccessory(toPager frame: CGRect?) {
-        pagerFrame = frame
-        accessoryBar.alignContent(toPage: frame, in: window)
-    }
-
     func detachFromController() {
         guard controller.display === self else { return }
         controller.display = nil
@@ -112,13 +103,12 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
             input.resignFirstResponder()
             return
         }
-        accessoryBar.alignContent(toPage: pagerFrame, in: window)
         let link = DisplayLinkDriver { [weak self] in self?.renderFrame() }
         link.start()
         displayLink = link
         screenNeedsRefresh()
         input.setSoftKeyboardHidden(!autoFocus)
-        accessoryBar.setKeyboardVisible(autoFocus)
+        accessoryBar.keyboardVisible = autoFocus
         syncFocus()
     }
 
@@ -148,8 +138,6 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0 else { return }
-        accessoryBar.alignContent(toPage: pagerFrame, in: window)
-        syncKeyboardOffset()
         positionKeyboardOcclusion()
         guard lockTerminalSizeIfStable() else { return }
         positionTerminal()
@@ -196,24 +184,15 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         setNeedsLayout()
     }
 
-    private func syncKeyboardOffset() {
-        let nextOffset = TerminalViewportState.keyboardOverlap(in: bounds, keyboardFrame: keyboardLayoutGuide.layoutFrame)
+    func setKeyboardOffset(_ nextOffset: CGFloat) {
         guard abs(nextOffset - viewportState.keyboardOffset) > 0.5 else { return }
         stopMomentum()
         historyPullDistance = 0
         scrollView.setContentOffset(scrollView.contentOffset, animated: false)
         viewportState.updateKeyboardOffset(nextOffset, isAtBottom: isScrolledToBottom)
-        reportKeyboardOffset(nextOffset)
+        setNeedsLayout()
+        layoutIfNeeded()
         Log.terminal.debug("keyboard overlap=\(nextOffset, privacy: .public)")
-    }
-
-    private func reportKeyboardOffset(_ offset: CGFloat) {
-        guard abs(offset - lastReportedKeyboardOffset) > 0.5 else { return }
-        lastReportedKeyboardOffset = offset
-        DispatchQueue.main.async { [weak self] in
-            guard let self, abs(self.lastReportedKeyboardOffset - offset) <= 0.5 else { return }
-            self.onKeyboardOffsetChange?(offset)
-        }
     }
 
     private func placeCursorAboveKeyboard() {
@@ -404,30 +383,18 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         addSubview(input)
         keyboardOcclusionView.isUserInteractionEnabled = false
         addSubview(keyboardOcclusionView)
-        keyboardLayoutGuide.followsUndockedKeyboard = false
-        keyboardLayoutGuide.usesBottomSafeArea = false
-        keyboardGuideProbe.isUserInteractionEnabled = false
-        keyboardGuideProbe.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(keyboardGuideProbe)
-        NSLayoutConstraint.activate([
-            keyboardGuideProbe.leadingAnchor.constraint(equalTo: leadingAnchor),
-            keyboardGuideProbe.trailingAnchor.constraint(equalTo: trailingAnchor),
-            keyboardGuideProbe.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
-            keyboardGuideProbe.heightAnchor.constraint(equalToConstant: 0),
-        ])
         isAccessibilityElement = true
         accessibilityLabel = "Terminal"
     }
 
     private func configureInput() {
         input.delegate = self
-        input.setAccessory(accessoryBar)
         accessoryBar.onKey = { [weak self] key in self?.press(TerminalKeyStroke(key)) }
         accessoryBar.onText = { [weak self] text in self?.sendFromAccessory(text) }
         accessoryBar.onPaste = { [weak self] in self?.pasteFromClipboard() }
         accessoryBar.onCopy = { [weak self] in self?.copySelection() }
         accessoryBar.onAttachImages = { [weak self] in self?.onPickImages?() }
-        accessoryBar.setCanAttachImages(true)
+        accessoryBar.canAttachImages = true
         accessoryBar.onModifierToggle = { [weak self] armed in self?.controller.setModifierArmed(armed) }
         accessoryBar.onModifierChange = { [weak self] modifier in self?.controller.selectModifier(modifier) }
         accessoryBar.onKeyboardToggle = { [weak self] in self?.toggleSoftKeyboard() }
@@ -705,7 +672,7 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
             setNeedsLayout()
         }
         input.toggleSoftKeyboard()
-        accessoryBar.setKeyboardVisible(!input.softKeyboardHidden)
+        accessoryBar.keyboardVisible = !input.softKeyboardHidden
     }
 
     private func cell(at point: CGPoint) -> TerminalCellPosition? {

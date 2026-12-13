@@ -9,7 +9,7 @@ struct TerminalViewContainer: UIViewRepresentable {
     let useNerdFont: Bool
     let autoFocusTerminal: Bool
     let isActive: Bool
-    let onKeyboardOffsetChange: (CGFloat) -> Void
+    let attachViewport: TerminalViewportAttachment
 
     func makeCoordinator() -> Coordinator {
         Coordinator(session: session)
@@ -18,10 +18,8 @@ struct TerminalViewContainer: UIViewRepresentable {
     func makeUIView(context: Context) -> TerminalViewportHostView {
         let view = FollowAwareTerminalView(frame: .zero, font: TerminalFont.mono(size: fontSize, useNerdFont: useNerdFont))
         let host = TerminalViewportHostView(terminalView: view)
-        host.onKeyboardOffsetChange = onKeyboardOffsetChange
         view.autoFocusTerminal = autoFocusTerminal
         view.isActiveTab = isActive
-        view.alignAccessory(toPager: context.environment.tabPagerFrame)
         view.onUserScroll = { [weak coordinator = context.coordinator] position in
             coordinator?.userScrolled(toPosition: position)
         }
@@ -33,16 +31,15 @@ struct TerminalViewContainer: UIViewRepresentable {
         host.applyBackgroundColor(theme.background)
         session.attach(view)
         context.coordinator.appliedTheme = theme
+        attachViewport(host)
         return host
     }
 
     func updateUIView(_ host: TerminalViewportHostView, context: Context) {
         let view = host.terminalView
-        host.onKeyboardOffsetChange = onKeyboardOffsetChange
         session.terminalDidLayout()
         view.autoFocusTerminal = autoFocusTerminal
         view.isActiveTab = isActive
-        view.alignAccessory(toPager: context.environment.tabPagerFrame)
         if context.coordinator.appliedTheme != theme {
             apply(theme: theme, to: view)
             host.applyBackgroundColor(theme.background)
@@ -121,8 +118,7 @@ final class FollowAwareTerminalView: TerminalView {
     weak var session: (any TerminalIO)?
     weak var viewportHost: TerminalViewportHostView?
 
-    private let accessoryBar = TerminalAccessoryBar()
-    private var pagerFrame: CGRect?
+    let accessoryBar = TerminalAccessoryModel()
     private var keyboardHidden = false
     private var protectedContentOffset: CGPoint?
     private var contentOffsetProtectionDepth = 0
@@ -193,7 +189,7 @@ final class FollowAwareTerminalView: TerminalView {
     }
 
     func configureAccessoryBar() {
-        inputAccessoryView = accessoryBar
+        inputAccessoryView = nil
         accessoryBar.onKey = { [weak self] key in self?.session?.sendKey(key) }
         accessoryBar.onText = { [weak self] text in self?.session?.sendText(text) }
         accessoryBar.onPaste = { [weak self] in self?.session?.paste() }
@@ -207,13 +203,8 @@ final class FollowAwareTerminalView: TerminalView {
         }
     }
 
-    func alignAccessory(toPager frame: CGRect?) {
-        pagerFrame = frame
-        accessoryBar.alignContent(toPage: frame, in: window)
-    }
-
     func refreshCopyAvailability() {
-        accessoryBar.setCanCopySelection(session?.canCopySelection ?? false)
+        accessoryBar.canCopySelection = session?.canCopySelection ?? false
     }
 
     override func didMoveToWindow() {
@@ -222,9 +213,8 @@ final class FollowAwareTerminalView: TerminalView {
             Log.terminal.debug("focus: tab left window, active=\(self.isActiveTab, privacy: .public)")
             return
         }
-        accessoryBar.alignContent(toPage: pagerFrame, in: window)
         keyboardHidden = !autoFocusTerminal
-        accessoryBar.setKeyboardVisible(!keyboardHidden)
+        accessoryBar.keyboardVisible = !keyboardHidden
         inputView = keyboardHidden ? hiddenKeyboardPlaceholder : nil
         syncFocus()
     }
@@ -254,7 +244,6 @@ final class FollowAwareTerminalView: TerminalView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        accessoryBar.alignContent(toPage: pagerFrame, in: window)
         session?.terminalDidLayout()
     }
 
@@ -263,7 +252,7 @@ final class FollowAwareTerminalView: TerminalView {
         if !keyboardHidden {
             viewportHost?.prepareForKeyboardPresentation()
         }
-        accessoryBar.setKeyboardVisible(!keyboardHidden)
+        accessoryBar.keyboardVisible = !keyboardHidden
         inputView = keyboardHidden ? hiddenKeyboardPlaceholder : nil
         if !isFirstResponder { _ = becomeFirstResponder() }
         reloadInputViews()

@@ -11,7 +11,7 @@ class TerminalViewportState {
         private set
 
     private var followsCursor = false
-    private var needsBottomPlacement = false
+    private var bottomPlacementTarget: Float? = null
 
     val needsCursorPlacement: Boolean
         get() = followsCursor && keyboardOffset > 0f
@@ -19,6 +19,7 @@ class TerminalViewportState {
     fun updateKeyboardOffset(
         offset: Float,
         isAtBottom: Boolean = false,
+        targetOffset: Float = offset,
     ) {
         val previousKeyboardOffset = keyboardOffset
         val wasAboveKeyboard = previousKeyboardOffset > 0f && abs(viewportOffset - previousKeyboardOffset) <= HALF_PIXEL
@@ -29,7 +30,7 @@ class TerminalViewportState {
             return
         }
         if (previousKeyboardOffset == 0f) followCursor()
-        needsBottomPlacement = isAtBottom && followsCursor
+        bottomPlacementTarget = if (isAtBottom && followsCursor) maxOf(keyboardOffset, targetOffset) else null
         val raisedOffset = if (wasAboveKeyboard && (isAtBottom || !followsCursor)) keyboardOffset else viewportOffset
         viewportOffset = minOf(raisedOffset, keyboardOffset)
     }
@@ -41,14 +42,14 @@ class TerminalViewportState {
         if (!needsCursorPlacement || frame == null || viewportHeight <= 0f) return
         viewportOffset = minOf(viewportOffset, keyboardOffset)
         if (frame.bottom <= 0f || frame.top >= viewportHeight) return
-        val nextOffset = revealingOffset(frame, viewportOffset, viewportHeight - keyboardOffset, keyboardOffset)
+        val target = bottomPlacementTarget
+        bottomPlacementTarget = null
         viewportOffset =
-            if (needsBottomPlacement && nextOffset > viewportOffset) {
+            if (target != null && frame.bottom - viewportOffset > viewportHeight - target) {
                 frame.top.coerceIn(0f, keyboardOffset)
             } else {
-                nextOffset
+                revealingOffset(frame, viewportOffset, viewportHeight - keyboardOffset, keyboardOffset)
             }
-        needsBottomPlacement = false
     }
 
     fun followCursor() {
@@ -57,7 +58,7 @@ class TerminalViewportState {
 
     fun stopFollowingCursor() {
         followsCursor = false
-        needsBottomPlacement = false
+        bottomPlacementTarget = null
     }
 
     fun consume(delta: Float): Float {
