@@ -122,11 +122,13 @@ private struct TerminalSurfaceRepresentable: UIViewRepresentable {
 
     func updateUIView(_ view: TerminalSurfaceView, context: Context) {
         view.onPickImages = onPickImages
+        let keyboard = context.environment.terminalKeyboardVisible
         view.update(
             theme: palette,
             useNerdFont: useNerdFont,
-            keyboardVisible: context.environment.terminalKeyboardVisible,
-            isActive: context.environment.isActiveTabPage
+            keyboardVisible: keyboard.wrappedValue,
+            isActive: context.environment.isActiveTabPage,
+            onKeyboardDismissed: { keyboard.wrappedValue = false }
         )
         let offset = context.environment.terminalKeyboardOffset
         context.animate { view.setKeyboardOffset(offset) }

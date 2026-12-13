@@ -24,6 +24,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,19 +45,19 @@ import com.muxy.app.design.components.PageMargin
 import com.muxy.app.design.components.SurfaceCorners
 import com.muxy.app.design.rgbColor
 import com.muxy.app.features.terminalkit.TerminalAccessoryBarDefaults
-import kotlin.math.abs
 
 @Composable
 fun TerminalScreen(
     controller: TerminalController,
     settings: TerminalSettings,
     isActive: Boolean,
+    inputEnabled: Boolean,
     modifier: Modifier = Modifier,
     overlay: @Composable () -> Unit,
 ) {
     val palette = LocalAppTheme.current.terminalPalette
-    val handle = controller.surface
-    if (isActive) TerminalFocus(handle, settings.autoFocus)
+    val handle = remember(controller) { TerminalSurfaceHandle(controller) }
+    if (isActive) TerminalFocus(handle, settings.autoFocus, inputEnabled)
     val mode by controller.mode.collectAsStateWithLifecycle()
     val following by controller.isFollowing.collectAsStateWithLifecycle()
     val notice by controller.notice.collectAsStateWithLifecycle()
@@ -88,12 +90,14 @@ fun TerminalScreen(
                 .clip(RoundedCornerShape(SurfaceCorners.card))
                 .background(rgbColor(palette.background)),
         ) {
-            AndroidView(
-                factory = { context -> TerminalSurfaceView(context).also(handle::attach) },
-                modifier = Modifier.fillMaxSize().terminalViewport(fullHeight, handle).terminalDragPriority(handle),
-                onRelease = handle::release,
-                update = { view -> view.bind(controller, palette, settings.useNerdFont) },
-            )
+            key(handle) {
+                AndroidView(
+                    factory = { context -> TerminalSurfaceView(context).also(handle::attach) },
+                    modifier = Modifier.fillMaxSize().terminalViewport(fullHeight, handle).terminalDragPriority(handle),
+                    onRelease = handle::release,
+                    update = { view -> view.bind(controller, palette, settings.useNerdFont) },
+                )
+            }
             if (mode == TerminalMode.HISTORY || !following) {
                 BackToLiveButton(Modifier.align(Alignment.BottomEnd), controller::returnToLive)
             }
@@ -137,10 +141,8 @@ private fun Modifier.terminalDragPriority(handle: TerminalSurfaceHandle): Modifi
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed || change.isConsumed) break
                 val delta = change.position - down.position
-                if (maxOf(abs(delta.x), abs(delta.y)) <= viewConfiguration.touchSlop) continue
-                if (abs(delta.y) >= abs(delta.x) || view.canScrollHorizontally(if (delta.x > 0) -1 else 1)) {
-                    view.parent?.requestDisallowInterceptTouchEvent(true)
-                }
+                val drag = view.resolveDrag(delta.x, delta.y) ?: continue
+                if (drag != TerminalDrag.PAGE) view.parent?.requestDisallowInterceptTouchEvent(true)
                 break
             }
         }

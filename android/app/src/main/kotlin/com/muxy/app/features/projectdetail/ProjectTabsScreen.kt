@@ -1,13 +1,11 @@
 package com.muxy.app.features.projectdetail
 
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
@@ -30,9 +28,6 @@ import com.muxy.app.design.components.ThemedProminentButton
 import com.muxy.app.design.components.TopBarAction
 import com.muxy.app.features.terminal.TerminalController
 import com.muxy.app.features.terminal.TerminalPager
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 
 data class ProjectTabsUiState(
@@ -104,39 +99,25 @@ fun TabPager(
     val pagerState = rememberPagerState(initialPage = selectedIndex.coerceAtLeast(0)) { tabs.size }
     val currentTabs = rememberUpdatedState(tabs)
     val currentOnSelect = rememberUpdatedState(onSelect)
-    LaunchedEffect(selectedIndex) {
-        if (selectedIndex >= 0 && pagerState.currentPage != selectedIndex) pagerState.animateScrollToPage(selectedIndex)
+    LaunchedEffect(pagerState, selectedTabId, selectedIndex) {
+        if (selectedIndex < 0) return@LaunchedEffect
+        if (pagerState.currentPage != selectedIndex || pagerState.currentPageOffsetFraction != 0f) {
+            launch { pagerState.animateScrollToPage(selectedIndex) }.join()
+        }
+        snapshotFlow { pagerState.settledPage.takeUnless { pagerState.isScrollInProgress } }
+            .collect { page ->
+                if (page == null || page == selectedIndex) return@collect
+                currentTabs.value.getOrNull(page)?.let(currentOnSelect.value)
+            }
     }
-    LaunchedEffect(pagerState) { reportSwipes(pagerState) { page -> currentTabs.value.getOrNull(page)?.let(currentOnSelect.value) } }
     TerminalPager(activeTerminal) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
             key = { tabs[it].id },
         ) { index ->
-            page(tabs[index], tabs[index].id == selectedTabId)
+            page(tabs[index], index == selectedIndex && index == pagerState.settledPage)
         }
-    }
-}
-
-private suspend fun reportSwipes(
-    pagerState: PagerState,
-    onSwipe: (Int) -> Unit,
-) {
-    coroutineScope {
-        var isDragged = false
-        launch {
-            pagerState.interactionSource.interactions
-                .filterIsInstance<DragInteraction.Start>()
-                .collect { isDragged = true }
-        }
-        snapshotFlow { pagerState.isScrollInProgress }
-            .filter { !it }
-            .collect {
-                if (!isDragged) return@collect
-                isDragged = false
-                onSwipe(pagerState.currentPage)
-            }
     }
 }
 

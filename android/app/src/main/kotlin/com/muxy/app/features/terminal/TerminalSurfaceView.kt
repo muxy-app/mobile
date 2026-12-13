@@ -68,7 +68,7 @@ class TerminalSurfaceView(
     var onSelectionChange: ((Boolean) -> Unit)? = null
 
     private val density = resources.displayMetrics.density
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val inputMethods = context.getSystemService(InputMethodManager::class.java)
     private val clipboard = SystemTerminalClipboard(context)
     private val images = TerminalImageIntake(context, clipboard)
@@ -298,6 +298,11 @@ class TerminalSurfaceView(
         return remaining > HALF_PIXEL
     }
 
+    internal fun resolveDrag(
+        dx: Float,
+        dy: Float,
+    ): TerminalDrag? = TerminalDrag.resolve(dx, dy, touchSlop, ::canScrollHorizontally)
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val tracker = velocityTracker ?: VelocityTracker.obtain().also { velocityTracker = it }
         tracker.addMovement(event)
@@ -494,15 +499,17 @@ class TerminalSurfaceView(
     private fun touchMove(event: MotionEvent) {
         when (gesture) {
             Gesture.PENDING -> {
-                val dx = event.x - downX
-                val dy = event.y - downY
-                if (abs(dy) > touchSlop && abs(dy) >= abs(dx)) {
-                    beginDrag(Gesture.VERTICAL, event)
-                } else if (abs(dx) > touchSlop) {
-                    removeCallbacks(longPress)
-                    if (canScrollHorizontally(if (dx > 0) -1 else 1)) {
+                when (resolveDrag(event.x - downX, event.y - downY) ?: return) {
+                    TerminalDrag.VERTICAL -> {
+                        beginDrag(Gesture.VERTICAL, event)
+                    }
+
+                    TerminalDrag.HORIZONTAL -> {
                         beginDrag(Gesture.HORIZONTAL, event)
-                    } else {
+                    }
+
+                    TerminalDrag.PAGE -> {
+                        removeCallbacks(longPress)
                         gesture = Gesture.IGNORED
                     }
                 }

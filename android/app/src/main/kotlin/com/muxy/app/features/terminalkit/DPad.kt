@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -27,6 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -68,6 +70,7 @@ object DPadTiming {
 @Composable
 fun DPadControl(
     tint: Color,
+    enabled: Boolean,
     onDirection: (TerminalKey) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -81,7 +84,8 @@ fun DPadControl(
         animationSpec = spring(dampingRatio = THUMB_DAMPING, stiffness = Spring.StiffnessHigh),
         label = "dpad",
     )
-    LaunchedEffect(direction) {
+    LaunchedEffect(direction, enabled) {
+        if (!enabled) return@LaunchedEffect
         val active = direction ?: return@LaunchedEffect
         currentOnDirection(active.key)
         delay(DPadTiming.INITIAL_DELAY_MILLIS)
@@ -94,10 +98,12 @@ fun DPadControl(
         modifier =
             modifier
                 .size(OUTER_SIZE)
+                .alpha(if (enabled) 1f else DISABLED_ALPHA)
                 .clip(CircleShape)
                 .background(tint.copy(alpha = OUTER_ALPHA))
                 .semantics {
                     contentDescription = ACCESSIBILITY_LABEL
+                    if (!enabled) return@semantics disabled()
                     customActions =
                         DPadDirection.entries.map { entry ->
                             CustomAccessibilityAction(entry.title) {
@@ -105,7 +111,8 @@ fun DPadControl(
                                 true
                             }
                         }
-                }.pointerInput(deadZone) {
+                }.pointerInput(deadZone, enabled) {
+                    if (!enabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         down.consume()

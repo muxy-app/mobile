@@ -65,9 +65,10 @@ fun TerminalAccessoryBar(
     keyboardVisible: Boolean,
     background: Color,
     foreground: Color,
-    actions: TerminalAccessoryActions,
+    actions: TerminalAccessoryActions?,
     modifier: Modifier = Modifier,
 ) {
+    val enabled = actions != null
     Row(
         modifier =
             modifier
@@ -79,25 +80,34 @@ fun TerminalAccessoryBar(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         KeyPill(foreground) {
-            TextKey("esc", foreground) { actions.key(TerminalKey.Escape) }
-            ModifierKey(sticky, background, foreground, actions::toggleModifier, actions::selectModifier)
-            TextKey("tab", foreground) { actions.key(TerminalKey.Tab) }
-            IconKey(R.drawable.ic_content_paste, PASTE, foreground, enabled = true, onClick = actions::paste)
-            IconKey(R.drawable.ic_content_copy, COPY, foreground, enabled = canCopy, onClick = actions::copy)
-            if (canAttachImages) {
-                IconKey(R.drawable.ic_image, ATTACH_IMAGE, foreground, enabled = true, onClick = actions::attachImages)
+            TextKey("esc", foreground, enabled) { actions?.key(TerminalKey.Escape) }
+            key(actions) {
+                ModifierKey(
+                    sticky = sticky,
+                    background = background,
+                    foreground = foreground,
+                    enabled = enabled,
+                    onToggle = { actions?.toggleModifier() },
+                    onSelect = { actions?.selectModifier(it) },
+                )
             }
-            SYMBOLS.forEach { symbol -> TextKey(symbol, foreground) { actions.text(symbol) } }
+            TextKey("tab", foreground, enabled) { actions?.key(TerminalKey.Tab) }
+            IconKey(R.drawable.ic_content_paste, PASTE, foreground, enabled, onClick = { actions?.paste() })
+            IconKey(R.drawable.ic_content_copy, COPY, foreground, enabled && canCopy, onClick = { actions?.copy() })
+            if (canAttachImages) {
+                IconKey(R.drawable.ic_image, ATTACH_IMAGE, foreground, enabled, onClick = { actions?.attachImages() })
+            }
+            SYMBOLS.forEach { symbol -> TextKey(symbol, foreground, enabled) { actions?.text(symbol) } }
         }
         IconKey(
             icon = if (keyboardVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard,
             label = if (keyboardVisible) HIDE_KEYBOARD else SHOW_KEYBOARD,
             foreground = foreground,
-            enabled = true,
+            enabled = enabled,
             modifier = Modifier.clip(CircleShape).background(foreground.copy(alpha = CONTROL_ALPHA)),
-            onClick = actions::toggleKeyboard,
+            onClick = { actions?.toggleKeyboard() },
         )
-        key(actions) { DPadControl(tint = foreground, onDirection = actions::key) }
+        key(actions) { DPadControl(tint = foreground, enabled = enabled, onDirection = { actions?.key(it) }) }
     }
 }
 
@@ -128,6 +138,7 @@ private fun RowScope.KeyPill(
 private fun TextKey(
     title: String,
     foreground: Color,
+    enabled: Boolean,
     onClick: () -> Unit,
 ) {
     Box(
@@ -135,7 +146,8 @@ private fun TextKey(
             Modifier
                 .defaultMinSize(minWidth = KEY_SIZE, minHeight = KEY_SIZE)
                 .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onClick),
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .alpha(if (enabled) 1f else DISABLED_ALPHA),
         contentAlignment = Alignment.Center,
     ) {
         Text(text = title, color = foreground, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = keyFontSize())
@@ -172,7 +184,7 @@ private const val ATTACH_IMAGE = "Attach Image"
 private const val HIDE_KEYBOARD = "Hide Keyboard"
 private const val SHOW_KEYBOARD = "Show Keyboard"
 private const val CONTROL_ALPHA = 0.1f
-private const val DISABLED_ALPHA = 0.45f
+internal const val DISABLED_ALPHA = 0.45f
 private const val KEY_TEXT_SIZE = 14
 private val SYMBOLS = listOf("~", "|", "/", "-")
 private val KEY_SIZE = 48.dp

@@ -22,7 +22,7 @@ fun TerminalTabPage(
     isActive: Boolean,
 ) {
     val ownership by session.ownership.collectAsStateWithLifecycle()
-    TerminalScreen(controller = session.controller, settings = settings, isActive = isActive) {
+    TerminalScreen(controller = session.controller, settings = settings, isActive = isActive, inputEnabled = ownership.canSend) {
         OwnershipOverlay(ownership, session::takeControl)
     }
 }

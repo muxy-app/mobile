@@ -75,7 +75,7 @@ private fun SshTerminalPage(
 ) {
     val state by tab.state.collectAsStateWithLifecycle()
     val overlay = Modifier.fillMaxSize().background(LocalAppTheme.current.groupedBackground).blockingTouches()
-    TerminalScreen(tab.controller, settings, active && state == SshConnectionState.Connected) {
+    TerminalScreen(tab.controller, settings, active, inputEnabled = state == SshConnectionState.Connected) {
         when (val current = state) {
             SshConnectionState.Idle, SshConnectionState.Connecting -> {
                 ConnectingOverlay(overlay)

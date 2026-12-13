@@ -33,10 +33,10 @@ struct TerminalViewContainer: UIViewRepresentable {
     func updateUIView(_ host: TerminalViewportHostView, context: Context) {
         let view = host.terminalView
         session.terminalDidLayout()
-        view.focus.update(
-            isActive: context.environment.isActiveTabPage,
-            keyboardVisible: context.environment.terminalKeyboardVisible
-        )
+        let keyboard = context.environment.terminalKeyboardVisible
+        view.focus.update(isActive: context.environment.isActiveTabPage, keyboardVisible: keyboard.wrappedValue) {
+            keyboard.wrappedValue = false
+        }
         let offset = context.environment.terminalKeyboardOffset
         context.animate { host.setKeyboardOffset(offset) }
         guard context.coordinator.appliedTheme != theme else { return }

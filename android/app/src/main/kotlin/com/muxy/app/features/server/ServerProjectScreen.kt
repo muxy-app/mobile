@@ -56,7 +56,12 @@ private fun ServerTerminalPage(
 ) {
     val phase by terminal.phase.collectAsStateWithLifecycle()
     val hasScreen by terminal.hasScreen.collectAsStateWithLifecycle()
-    TerminalScreen(controller = terminal.controller, settings = settings, isActive = isActive) {
+    TerminalScreen(
+        controller = terminal.controller,
+        settings = settings,
+        isActive = isActive,
+        inputEnabled = !isDisconnected && phase == ServerTerminalPhase.Live,
+    ) {
         TerminalOverlay(phase, hasScreen, isDisconnected, terminal::retry)
     }
 }

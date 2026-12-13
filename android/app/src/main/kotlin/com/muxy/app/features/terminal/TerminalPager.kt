@@ -13,7 +13,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +26,7 @@ import com.muxy.app.features.terminalkit.TerminalAccessoryBar
 
 private class TerminalPagerFocus {
     var hasFocused = false
+    var surface by mutableStateOf<TerminalSurfaceHandle?>(null)
 }
 
 private val LocalTerminalFocus = staticCompositionLocalOf<TerminalPagerFocus> { error("Missing terminal pager") }
@@ -46,15 +49,16 @@ fun TerminalPager(
         val theme = LocalAppTheme.current
         val sticky by key(active) { active.sticky.collectAsStateWithLifecycle() }
         val imeVisible = WindowInsets.isImeVisible
-        SideEffect { active.surface.keyboardVisible = imeVisible }
+        val surface = focus.surface?.takeIf { it.controller === active }
+        SideEffect { surface?.keyboardVisible = imeVisible }
         TerminalAccessoryBar(
             sticky = sticky,
-            canCopy = active.surface.canCopy,
+            canCopy = surface?.canCopy == true,
             canAttachImages = active.acceptsImages,
             keyboardVisible = imeVisible,
             background = theme.groupedBackground,
             foreground = theme.foreground,
-            actions = active.surface,
+            actions = surface,
             modifier = Modifier.align(Alignment.BottomCenter).imePadding(),
         )
     }
@@ -64,11 +68,18 @@ fun TerminalPager(
 internal fun TerminalFocus(
     handle: TerminalSurfaceHandle,
     autoFocus: Boolean,
+    inputEnabled: Boolean,
 ) {
     val focus = LocalTerminalFocus.current
     val view = handle.view ?: return
-    LaunchedEffect(view) {
-        view.activate(openKeyboard = !focus.hasFocused && autoFocus)
-        focus.hasFocused = true
+    if (inputEnabled) {
+        DisposableEffect(focus, handle, view) {
+            focus.surface = handle
+            onDispose { if (focus.surface === handle) focus.surface = null }
+        }
+    }
+    LaunchedEffect(focus, view, inputEnabled) {
+        view.activate(openKeyboard = inputEnabled && !focus.hasFocused && autoFocus)
+        if (inputEnabled) focus.hasFocused = true
     }
 }

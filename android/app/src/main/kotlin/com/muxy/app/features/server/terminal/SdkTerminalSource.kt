@@ -15,6 +15,7 @@ import com.muxy.app.features.terminal.TerminalSourceListener
 import com.muxy.app.features.terminal.images.TerminalImage
 import com.muxy.app.features.terminalkit.TerminalKey
 import com.muxy.app.features.terminalkit.TerminalKeyStroke
+import com.muxy.app.networking.server.RemoteServerException
 import com.muxy.app.networking.server.ScrollbackSnapshot
 import com.muxy.app.networking.server.ServerFailure
 import com.muxy.app.networking.server.ServerTerminalChannel
@@ -115,9 +116,9 @@ class SdkTerminalSource(
     }
 
     override suspend fun send(images: List<TerminalImage>) {
-        val current = channel ?: return
+        val current = channel ?: throw RemoteServerException(ServerFailure.Disconnected)
         val paths = images.map { current.upload(it.fileName, it.bytes) }
-        if (channel !== current) return
+        if (channel !== current) throw RemoteServerException(ServerFailure.Disconnected)
         current.pastePaths(paths)
     }
 

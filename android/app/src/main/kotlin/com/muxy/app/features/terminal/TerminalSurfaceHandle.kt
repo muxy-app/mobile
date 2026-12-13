@@ -11,8 +11,8 @@ import com.muxy.app.features.terminalkit.TerminalKeyStroke
 import com.muxy.app.features.terminalkit.TerminalModifier
 
 @Stable
-class TerminalSurfaceHandle(
-    private val controller: TerminalController,
+internal class TerminalSurfaceHandle(
+    val controller: TerminalController,
 ) : TerminalAccessoryActions {
     var canCopy by mutableStateOf(false)
         private set

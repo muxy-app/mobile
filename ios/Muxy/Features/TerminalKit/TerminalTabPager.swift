@@ -2,7 +2,7 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var isActiveTabPage = false
-    @Entry var terminalKeyboardVisible = false
+    @Entry var terminalKeyboardVisible: Binding<Bool> = .constant(false)
     @Entry var terminalKeyboardOffset: CGFloat = 0
 }
 
@@ -16,7 +16,9 @@ struct TerminalTabPager<Item: Identifiable, Page: View>: View where Item.ID == U
     @AppStorage(AppSettingKey.autoFocusTerminal) private var autoFocus = false
     @State private var keyboardOverride: Bool?
 
-    private var keyboardVisible: Bool { keyboardOverride ?? autoFocus }
+    private var keyboardVisible: Binding<Bool> {
+        Binding(get: { keyboardOverride ?? autoFocus }, set: { keyboardOverride = $0 })
+    }
 
     var body: some View {
         GeometryReader { visible in
@@ -38,8 +40,8 @@ struct TerminalTabPager<Item: Identifiable, Page: View>: View where Item.ID == U
         }
         .overlay(alignment: .bottom) {
             if let selected = tabs.first(where: { $0.id == selectedTabID }), let model = accessory(selected) {
-                TerminalAccessoryBar(model: model, keyboardVisible: keyboardVisible) {
-                    keyboardOverride = !keyboardVisible
+                TerminalAccessoryBar(model: model, keyboardVisible: keyboardVisible.wrappedValue) {
+                    keyboardVisible.wrappedValue.toggle()
                 }
             }
         }

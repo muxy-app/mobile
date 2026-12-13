@@ -70,8 +70,14 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         nil
     }
 
-    func update(theme: ThemePalette, useNerdFont: Bool, keyboardVisible: Bool, isActive: Bool) {
-        input.focus.update(isActive: isActive, keyboardVisible: keyboardVisible)
+    func update(
+        theme: ThemePalette,
+        useNerdFont: Bool,
+        keyboardVisible: Bool,
+        isActive: Bool,
+        onKeyboardDismissed: @escaping @MainActor () -> Void
+    ) {
+        input.focus.update(isActive: isActive, keyboardVisible: keyboardVisible, onKeyboardDismissed: onKeyboardDismissed)
         guard theme != self.theme || useNerdFont != self.useNerdFont else { return }
         self.theme = theme
         self.useNerdFont = useNerdFont
