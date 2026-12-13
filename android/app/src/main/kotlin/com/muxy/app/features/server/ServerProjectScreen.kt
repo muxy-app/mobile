@@ -32,6 +32,7 @@ fun ServerProjectScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val settings by viewModel.terminalSettings.collectAsStateWithLifecycle()
     val isConnectionLost by viewModel.isConnectionLost.collectAsStateWithLifecycle()
+    val selected = state.tabs.firstOrNull { it.id == state.selectedTabId }?.let(viewModel::terminal)
     ProjectTabsScreen(
         state = state,
         onSelect = viewModel::select,
@@ -39,6 +40,7 @@ fun ServerProjectScreen(
         onCreate = viewModel::createTab,
         onBack = onBack,
         onTool = onTool,
+        activeTerminal = selected?.controller,
     ) { item, isActive ->
         val terminal = viewModel.terminal(item) ?: return@ProjectTabsScreen
         ServerTerminalPage(terminal, settings, isActive, isConnectionLost)
@@ -54,8 +56,7 @@ private fun ServerTerminalPage(
 ) {
     val phase by terminal.phase.collectAsStateWithLifecycle()
     val hasScreen by terminal.hasScreen.collectAsStateWithLifecycle()
-    Box(modifier = Modifier.fillMaxSize()) {
-        TerminalScreen(controller = terminal.controller, settings = settings, isActive = isActive)
+    TerminalScreen(controller = terminal.controller, settings = settings, isActive = isActive) {
         TerminalOverlay(phase, hasScreen, isDisconnected, terminal::retry)
     }
 }

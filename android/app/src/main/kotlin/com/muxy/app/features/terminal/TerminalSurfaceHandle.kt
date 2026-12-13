@@ -21,23 +21,12 @@ class TerminalSurfaceHandle(
 
     var onPickImages: (() -> Unit)? = null
 
-    var occlusionSpacing = 0f
-        set(value) {
-            if (field == value) return
-            field = value
-            updateOcclusion()
-        }
-
-    var view: TerminalSurfaceView? = null
+    var view by mutableStateOf<TerminalSurfaceView?>(null)
         private set
-
-    private var surfaceBottom: Float? = null
-    private var barTop: Float? = null
 
     fun attach(view: TerminalSurfaceView) {
         this.view = view
         view.onSelectionChange = { canCopy = it }
-        updateOcclusion()
     }
 
     fun release(view: TerminalSurfaceView) {
@@ -45,16 +34,6 @@ class TerminalSurfaceHandle(
         if (this.view !== view) return
         this.view = null
         canCopy = false
-    }
-
-    fun surfacePlaced(bottom: Float) {
-        surfaceBottom = bottom
-        updateOcclusion()
-    }
-
-    fun barPlaced(top: Float) {
-        barTop = top
-        updateOcclusion()
     }
 
     override fun key(key: TerminalKey) {
@@ -91,11 +70,5 @@ class TerminalSurfaceHandle(
 
     override fun toggleKeyboard() {
         view?.toggleKeyboard(keyboardVisible)
-    }
-
-    private fun updateOcclusion() {
-        val bottom = surfaceBottom ?: return
-        val top = barTop ?: return
-        view?.setKeyboardOcclusion((bottom - top + occlusionSpacing).coerceAtLeast(0f))
     }
 }

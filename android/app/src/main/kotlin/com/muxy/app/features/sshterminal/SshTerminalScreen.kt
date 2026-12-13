@@ -59,7 +59,8 @@ fun SshTerminalScreen(
                 return@Column
             }
             TabStrip(state.tabs, state.selectedId, viewModel::select, viewModel::close, viewModel::createTab)
-            TabPager(state.tabs, state.selectedId, viewModel::select) { item, active ->
+            val selected = state.tabs.firstOrNull { it.id == state.selectedId }?.let(viewModel::terminal)
+            TabPager(state.tabs, state.selectedId, viewModel::select, selected?.controller) { item, active ->
                 viewModel.terminal(item)?.let { SshTerminalPage(it, settings, active) }
             }
         }
@@ -74,15 +75,14 @@ private fun SshTerminalPage(
 ) {
     val state by tab.state.collectAsStateWithLifecycle()
     val overlay = Modifier.fillMaxSize().background(LocalAppTheme.current.groupedBackground).blockingTouches()
-    Box(Modifier.fillMaxSize()) {
-        TerminalScreen(tab.controller, settings, active && state == SshConnectionState.Connected)
+    TerminalScreen(tab.controller, settings, active && state == SshConnectionState.Connected) {
         when (val current = state) {
             SshConnectionState.Idle, SshConnectionState.Connecting -> {
                 ConnectingOverlay(overlay)
             }
 
             SshConnectionState.Connected, SshConnectionState.Exited -> {
-                return@Box
+                return@TerminalScreen
             }
 
             SshConnectionState.Disconnected -> {

@@ -15,6 +15,7 @@ struct ProjectTabsScreen<Item: TabStripItem, Page: View>: View where Item.ID == 
     let onSelect: (Item) -> Void
     let onClose: (Item) -> Void
     let onCreate: () -> Void
+    let accessory: (Item) -> TerminalAccessoryModel?
     @ViewBuilder let page: (Item) -> Page
 
     @Environment(\.appTheme) private var theme
@@ -36,7 +37,6 @@ struct ProjectTabsScreen<Item: TabStripItem, Page: View>: View where Item.ID == 
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .tabPageChrome(theme)
-        .ignoresSafeArea(.keyboard)
         .screenTitle(title)
         .onChange(of: selectedTabID, initial: true) { previous, current in
             report(previous: previous, current: current)
@@ -59,20 +59,14 @@ struct ProjectTabsScreen<Item: TabStripItem, Page: View>: View where Item.ID == 
         if tabs.isEmpty {
             emptyState
         } else {
-            tabContent
+            TerminalTabPager(
+                tabs: tabs,
+                selectedTabID: selectedTabID,
+                onSelect: onSelect,
+                accessory: accessory,
+                page: page
+            )
         }
-    }
-
-    private var tabContent: some View {
-        TabView(selection: selectionBinding) {
-            ForEach(tabs) { tab in
-                page(tab)
-                    .tabPage(isActive: tab.id == selectedTabID)
-                    .tag(Optional(tab.id))
-            }
-        }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .tabPager()
     }
 
     @ViewBuilder
@@ -102,15 +96,5 @@ struct ProjectTabsScreen<Item: TabStripItem, Page: View>: View where Item.ID == 
         ProgressView()
             .tint(theme.accent)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var selectionBinding: Binding<Item.ID?> {
-        Binding(
-            get: { selectedTabID },
-            set: { newValue in
-                guard let newValue, let tab = tabs.first(where: { $0.id == newValue }) else { return }
-                onSelect(tab)
-            }
-        )
     }
 }

@@ -32,6 +32,7 @@ class TerminalController(
     private val scope: CoroutineScope,
 ) : TerminalSourceListener {
     var display: TerminalDisplay? = null
+    val surface = TerminalSurfaceHandle(this)
 
     private val mutableMode = MutableStateFlow(TerminalMode.LIVE)
     private val mutableFollowing = MutableStateFlow(true)

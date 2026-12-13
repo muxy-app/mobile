@@ -28,6 +28,8 @@ import com.muxy.app.design.components.TabStripItem
 import com.muxy.app.design.components.ThemedEmptyState
 import com.muxy.app.design.components.ThemedProminentButton
 import com.muxy.app.design.components.TopBarAction
+import com.muxy.app.features.terminal.TerminalController
+import com.muxy.app.features.terminal.TerminalPager
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
@@ -49,6 +51,7 @@ fun ProjectTabsScreen(
     onCreate: () -> Unit,
     onBack: () -> Unit,
     onTool: (ProjectTool) -> Unit,
+    activeTerminal: TerminalController?,
     page: @Composable (tab: TabStripItem, isActive: Boolean) -> Unit,
 ) {
     ReportActiveTab(state.selectedTabId)
@@ -75,7 +78,7 @@ fun ProjectTabsScreen(
                 onClose = onClose,
                 onCreate = onCreate,
             )
-            TabPager(state.tabs, state.selectedTabId, onSelect, page)
+            TabPager(state.tabs, state.selectedTabId, onSelect, activeTerminal, page)
         }
     }
 }
@@ -94,6 +97,7 @@ fun TabPager(
     tabs: List<TabStripItem>,
     selectedTabId: Any?,
     onSelect: (TabStripItem) -> Unit,
+    activeTerminal: TerminalController?,
     page: @Composable (tab: TabStripItem, isActive: Boolean) -> Unit,
 ) {
     val selectedIndex = tabs.indexOfFirst { it.id == selectedTabId }
@@ -104,12 +108,14 @@ fun TabPager(
         if (selectedIndex >= 0 && pagerState.currentPage != selectedIndex) pagerState.animateScrollToPage(selectedIndex)
     }
     LaunchedEffect(pagerState) { reportSwipes(pagerState) { page -> currentTabs.value.getOrNull(page)?.let(currentOnSelect.value) } }
-    HorizontalPager(
-        state = pagerState,
-        modifier = Modifier.fillMaxSize(),
-        key = { tabs[it].id },
-    ) { index ->
-        page(tabs[index], pagerState.settledPage == index)
+    TerminalPager(activeTerminal) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            key = { tabs[it].id },
+        ) { index ->
+            page(tabs[index], tabs[index].id == selectedTabId)
+        }
     }
 }
 

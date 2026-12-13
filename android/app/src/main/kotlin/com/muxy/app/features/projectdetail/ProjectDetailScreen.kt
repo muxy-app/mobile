@@ -35,6 +35,7 @@ fun ProjectDetailScreen(
         onCreate = viewModel::createTab,
         onBack = onBack,
         onTool = onTool,
+        activeTerminal = tabs[state.selectedTabId]?.let(viewModel::terminalSession)?.controller,
     ) { item, isActive ->
         val tab = tabs[item.id] ?: return@ProjectTabsScreen
         val session = viewModel.terminalSession(tab)

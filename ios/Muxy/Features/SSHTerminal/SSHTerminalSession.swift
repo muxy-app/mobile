@@ -12,11 +12,9 @@ final class SSHTerminalSession: TerminalIO {
     private(set) var isFollowingBottom = true
     private(set) var title = ""
     private(set) var theme = TerminalTheme(clientTheme: ClientTerminalTheme(palette: .muxy))
-    private(set) var activeModifier: TerminalModifier = .ctrl
-    private(set) var modifierArmed = false
     private(set) var state: SSHConnectionState = .idle
+    let accessory = TerminalAccessoryModel()
 
-    @ObservationIgnored var onModifierStateChange: ((TerminalModifier, Bool) -> Void)?
     @ObservationIgnored private weak var view: TerminalView?
     @ObservationIgnored private let session: SSHSession
     @ObservationIgnored private var outputTask: Task<Void, Never>?
@@ -88,7 +86,7 @@ final class SSHTerminalSession: TerminalIO {
             transmit(Array(slice))
             return
         }
-        setModifierState(activeModifier, armed: false)
+        setModifierArmed(false)
         transmit(Array(transformed.utf8))
     }
 
@@ -110,14 +108,6 @@ final class SSHTerminalSession: TerminalIO {
     func copySelection() {
         guard let selection = view?.getSelection(), !selection.isEmpty else { return }
         UIPasteboard.general.string = selection
-    }
-
-    func setModifierArmed(_ armed: Bool) {
-        setModifierState(activeModifier, armed: armed)
-    }
-
-    func selectModifier(_ modifier: TerminalModifier) {
-        setModifierState(modifier, armed: false)
     }
 
     func setTitle(_ title: String) {
@@ -185,12 +175,6 @@ final class SSHTerminalSession: TerminalIO {
     private func transmit(_ bytes: [UInt8]) {
         guard !bytes.isEmpty, state == .connected else { return }
         Task { [session] in await session.send(Data(bytes)) }
-    }
-
-    private func setModifierState(_ modifier: TerminalModifier, armed: Bool) {
-        activeModifier = modifier
-        modifierArmed = armed
-        onModifierStateChange?(modifier, armed)
     }
 
     private func consumeOutput() {
