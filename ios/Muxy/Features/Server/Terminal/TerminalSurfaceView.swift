@@ -5,13 +5,11 @@ import UIKit
 import UniformTypeIdentifiers
 
 final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
-    var onKeyboardOffsetChange: ((CGFloat) -> Void)?
     var onPickImages: (() -> Void)?
 
     private let controller: TerminalController
-    private let scrollView = UIScrollView()
-    private let keyboardOcclusionView = UIView()
-    private let keyboardGuideProbe = UIView()
+    private let scrollView = TerminalScrollView()
+    private var keyboardOffset: CGFloat = 0
     private lazy var viewportPanGesture = TerminalSurfacePanGestureRecognizer(
         target: self,
         action: #selector(handleViewportPan)
@@ -23,7 +21,6 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     private var pendingTerminalSize: CGSize?
     private var terminalSizeConfirmationScheduled = false
     private var cursorFrame: CGRect?
-    private var lastReportedKeyboardOffset: CGFloat = 0
     private var momentumDriver: DisplayLinkDriver?
     private var momentumVelocity: CGFloat = 0
     private var momentumTimestamp: CFTimeInterval = 0
@@ -32,7 +29,6 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     private var wheelLocation: CGPoint = .zero
     private let canvas: TerminalCanvasView
     private let input = TerminalInputView()
-    private let accessoryBar = TerminalAccessoryBar()
     private var displayLink: DisplayLinkDriver?
     private var editMenu: UIEditMenuInteraction?
     private var theme: ThemePalette
@@ -51,13 +47,9 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     private var selection: TerminalSelection? {
         didSet {
             canvas.selection = selection
-            accessoryBar.setCanCopySelection(selection != nil)
+            controller.accessory.canCopySelection = selection != nil
         }
     }
-
-    private var autoFocus = false
-    private var isActive = false
-    private var pagerFrame: CGRect?
 
     init(controller: TerminalController, theme: ThemePalette, useNerdFont: Bool) {
         self.controller = controller
@@ -78,11 +70,14 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         nil
     }
 
-    func update(theme: ThemePalette, useNerdFont: Bool, autoFocus: Bool, isActive: Bool) {
-        let becameActiveOrInactive = isActive != self.isActive
-        self.autoFocus = autoFocus
-        self.isActive = isActive
-        if becameActiveOrInactive { syncFocus() }
+    func update(
+        theme: ThemePalette,
+        useNerdFont: Bool,
+        keyboardVisible: Bool,
+        isActive: Bool,
+        onKeyboardDismissed: @escaping @MainActor () -> Void
+    ) {
+        input.focus.update(isActive: isActive, keyboardVisible: keyboardVisible, onKeyboardDismissed: onKeyboardDismissed)
         guard theme != self.theme || useNerdFont != self.useNerdFont else { return }
         self.theme = theme
         self.useNerdFont = useNerdFont
@@ -90,15 +85,17 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         applyTheme()
     }
 
-    func alignAccessory(toPager frame: CGRect?) {
-        pagerFrame = frame
-        accessoryBar.alignContent(toPage: frame, in: window)
+    func setKeyboardOffset(_ offset: CGFloat) {
+        guard keyboardOffset != offset else { return }
+        keyboardOffset = offset
+        setNeedsLayout()
+        layoutIfNeeded()
     }
 
     func detachFromController() {
         guard controller.display === self else { return }
         controller.display = nil
-        controller.onModifierStateChange = nil
+        controller.accessory.canCopySelection = false
     }
 
     override func didMoveToWindow() {
@@ -108,49 +105,18 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
             historyPullDistance = 0
             displayLink?.stop()
             displayLink = nil
-            Log.terminal.debug("focus: surface left window, active=\(self.isActive, privacy: .public)")
-            input.resignFirstResponder()
             return
         }
-        accessoryBar.alignContent(toPage: pagerFrame, in: window)
         let link = DisplayLinkDriver { [weak self] in self?.renderFrame() }
         link.start()
         displayLink = link
         screenNeedsRefresh()
-        input.setSoftKeyboardHidden(!autoFocus)
-        accessoryBar.setKeyboardVisible(autoFocus)
-        syncFocus()
-    }
-
-    private func syncFocus() {
-        guard window != nil, isActive else {
-            releaseFocusUnlessTakenOver()
-            return
-        }
-        guard !input.isFirstResponder else { return }
-        if let transition = activeNavigationTransition {
-            transition.animate(alongsideTransition: nil) { [weak self] _ in self?.syncFocus() }
-            return
-        }
-        Log.terminal.debug("focus: surface became active, taking first responder")
-        input.becomeFirstResponder()
-    }
-
-    private func releaseFocusUnlessTakenOver() {
-        guard input.isFirstResponder else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.isActive, self.input.isFirstResponder else { return }
-            Log.terminal.debug("focus: no terminal took over, surface resigning first responder")
-            self.input.resignFirstResponder()
-        }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0 else { return }
-        accessoryBar.alignContent(toPage: pagerFrame, in: window)
         syncKeyboardOffset()
-        positionKeyboardOcclusion()
         guard lockTerminalSizeIfStable() else { return }
         positionTerminal()
         reportViewport()
@@ -197,23 +163,13 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     private func syncKeyboardOffset() {
-        let nextOffset = TerminalViewportState.keyboardOverlap(in: bounds, keyboardFrame: keyboardLayoutGuide.layoutFrame)
-        guard abs(nextOffset - viewportState.keyboardOffset) > 0.5 else { return }
+        let nextOffset = min(keyboardOffset, bounds.height)
+        guard nextOffset != viewportState.keyboardOffset else { return }
         stopMomentum()
         historyPullDistance = 0
         scrollView.setContentOffset(scrollView.contentOffset, animated: false)
         viewportState.updateKeyboardOffset(nextOffset, isAtBottom: isScrolledToBottom)
-        reportKeyboardOffset(nextOffset)
         Log.terminal.debug("keyboard overlap=\(nextOffset, privacy: .public)")
-    }
-
-    private func reportKeyboardOffset(_ offset: CGFloat) {
-        guard abs(offset - lastReportedKeyboardOffset) > 0.5 else { return }
-        lastReportedKeyboardOffset = offset
-        DispatchQueue.main.async { [weak self] in
-            guard let self, abs(self.lastReportedKeyboardOffset - offset) <= 0.5 else { return }
-            self.onKeyboardOffsetChange?(offset)
-        }
     }
 
     private func placeCursorAboveKeyboard() {
@@ -238,16 +194,6 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
             height: terminalSize.height
         )
         positionCanvas()
-    }
-
-    private func positionKeyboardOcclusion() {
-        let height = viewportState.keyboardOffset
-        keyboardOcclusionView.frame = CGRect(
-            x: bounds.minX,
-            y: bounds.maxY - height,
-            width: bounds.width,
-            height: height
-        )
     }
 
     private var isViewportInteracting: Bool {
@@ -402,39 +348,18 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         scrollView.addSubview(canvas)
         addSubview(scrollView)
         addSubview(input)
-        keyboardOcclusionView.isUserInteractionEnabled = false
-        addSubview(keyboardOcclusionView)
-        keyboardLayoutGuide.followsUndockedKeyboard = false
-        keyboardLayoutGuide.usesBottomSafeArea = false
-        keyboardGuideProbe.isUserInteractionEnabled = false
-        keyboardGuideProbe.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(keyboardGuideProbe)
-        NSLayoutConstraint.activate([
-            keyboardGuideProbe.leadingAnchor.constraint(equalTo: leadingAnchor),
-            keyboardGuideProbe.trailingAnchor.constraint(equalTo: trailingAnchor),
-            keyboardGuideProbe.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
-            keyboardGuideProbe.heightAnchor.constraint(equalToConstant: 0),
-        ])
         isAccessibilityElement = true
         accessibilityLabel = "Terminal"
     }
 
     private func configureInput() {
         input.delegate = self
-        input.setAccessory(accessoryBar)
-        accessoryBar.onKey = { [weak self] key in self?.press(TerminalKeyStroke(key)) }
-        accessoryBar.onText = { [weak self] text in self?.sendFromAccessory(text) }
-        accessoryBar.onPaste = { [weak self] in self?.pasteFromClipboard() }
-        accessoryBar.onCopy = { [weak self] in self?.copySelection() }
-        accessoryBar.onAttachImages = { [weak self] in self?.onPickImages?() }
-        accessoryBar.setCanAttachImages(true)
-        accessoryBar.onModifierToggle = { [weak self] armed in self?.controller.setModifierArmed(armed) }
-        accessoryBar.onModifierChange = { [weak self] modifier in self?.controller.selectModifier(modifier) }
-        accessoryBar.onKeyboardToggle = { [weak self] in self?.toggleSoftKeyboard() }
-        controller.onModifierStateChange = { [weak self] modifier, armed in
-            self?.accessoryBar.syncActiveModifier(modifier)
-            self?.accessoryBar.syncModifierArmed(armed)
-        }
+        let accessory = controller.accessory
+        accessory.onKey = { [weak self] key in self?.press(TerminalKeyStroke(key)) }
+        accessory.onText = { [weak self] text in self?.sendFromAccessory(text) }
+        accessory.onPaste = { [weak self] in self?.pasteFromClipboard() }
+        accessory.onCopy = { [weak self] in self?.copySelection() }
+        accessory.onAttachImages = { [weak self] in self?.onPickImages?() }
     }
 
     private func configureGestures() {
@@ -462,7 +387,6 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         let background = UIColor(cgColor: canvas.renderer.backgroundColor)
         backgroundColor = background
         scrollView.backgroundColor = background
-        keyboardOcclusionView.backgroundColor = background
     }
 
     private func applyFont() {
@@ -698,16 +622,6 @@ final class TerminalSurfaceView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         self.selection = nil
     }
 
-    private func toggleSoftKeyboard() {
-        if input.softKeyboardHidden {
-            stopMomentum()
-            viewportState.followCursor()
-            setNeedsLayout()
-        }
-        input.toggleSoftKeyboard()
-        accessoryBar.setKeyboardVisible(!input.softKeyboardHidden)
-    }
-
     private func cell(at point: CGPoint) -> TerminalCellPosition? {
         guard !lines.isEmpty, columnCount > 0 else { return nil }
         let location = scrollView.convert(point, from: self)
@@ -827,6 +741,16 @@ extension TerminalSurfaceView: UIDropInteractionDelegate {
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
         let providers = session.items.map(\.itemProvider)
         controller.sendImages { await TerminalImageLoader.images(from: providers) }
+    }
+}
+
+private final class TerminalScrollView: UIScrollView {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === panGestureRecognizer else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
+        let velocity = panGestureRecognizer.velocity(in: self)
+        guard abs(velocity.x) > abs(velocity.y) else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
+        let remaining = velocity.x > 0 ? contentOffset.x : contentSize.width - bounds.width - contentOffset.x
+        return remaining > 0.5 && super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
 }
 

@@ -68,12 +68,13 @@ class TerminalSurfaceView(
     var onSelectionChange: ((Boolean) -> Unit)? = null
 
     private val density = resources.displayMetrics.density
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val inputMethods = context.getSystemService(InputMethodManager::class.java)
     private val clipboard = SystemTerminalClipboard(context)
     private val images = TerminalImageIntake(context, clipboard)
     private val sizeLock = TerminalSizeLock(SystemClock::uptimeMillis)
     private val viewport = TerminalViewportState()
+    private var keyboardOcclusion = 0f
     private val momentum = TerminalMomentum.scaled(density)
     private val input = TerminalInputSession(this)
     private val backgroundPaint = Paint()
@@ -141,12 +142,14 @@ class TerminalSurfaceView(
         invalidate()
     }
 
-    fun activate(autoFocus: Boolean) {
+    fun activate(openKeyboard: Boolean) {
         requestFocus()
-        post { if (autoFocus) showKeyboard() else hideKeyboard() }
+        if (!openKeyboard) return
+        post { if (hasFocus() && isAttachedToWindow) showKeyboard() }
     }
 
     fun setKeyboardOcclusion(height: Float) {
+        keyboardOcclusion = height
         val next = height.coerceIn(0f, this.height.toFloat())
         if (abs(next - viewport.keyboardOffset) <= HALF_PIXEL) return
         stopMomentum()
@@ -230,7 +233,6 @@ class TerminalSurfaceView(
         isRequestingHistory = false
         isLoadingOlderHistory = false
         historyPullDistance = 0f
-        if (hasFocus()) hideKeyboard()
         detachController()
         super.onDetachedFromWindow()
     }
@@ -242,6 +244,7 @@ class TerminalSurfaceView(
         oldHeight: Int,
     ) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
+        setKeyboardOcclusion(keyboardOcclusion)
         sampleSize()
     }
 
@@ -254,9 +257,6 @@ class TerminalSurfaceView(
         canvas.withClip(0f, 0f, min(width, locked.width).toFloat(), min(height.toFloat(), locked.height - shift)) {
             translate(-offsetX, -offsetY - shift)
             drawDocument(this, renderer.rows(offsetY, offsetY + locked.height, lines.size))
-        }
-        if (viewport.keyboardOffset > 0f) {
-            canvas.drawRect(0f, height - viewport.keyboardOffset, width.toFloat(), height.toFloat(), backgroundPaint)
         }
     }
 
@@ -291,6 +291,17 @@ class TerminalSurfaceView(
         }
         return true
     }
+
+    override fun canScrollHorizontally(direction: Int): Boolean {
+        if (sizeLock.locked == null || direction == 0) return false
+        val remaining = if (direction < 0) offsetX else maxOffsetX() - offsetX
+        return remaining > HALF_PIXEL
+    }
+
+    internal fun resolveDrag(
+        dx: Float,
+        dy: Float,
+    ): TerminalDrag? = TerminalDrag.resolve(dx, dy, touchSlop, ::canScrollHorizontally)
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val tracker = velocityTracker ?: VelocityTracker.obtain().also { velocityTracker = it }
@@ -482,21 +493,25 @@ class TerminalSurfaceView(
         lastX = event.x
         lastY = event.y
         gesture = Gesture.PENDING
-        if (isWiderThanTerminal()) parent?.requestDisallowInterceptTouchEvent(true)
         postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
     }
 
     private fun touchMove(event: MotionEvent) {
         when (gesture) {
             Gesture.PENDING -> {
-                val dx = event.x - downX
-                val dy = event.y - downY
-                if (abs(dy) > touchSlop && abs(dy) >= abs(dx)) {
-                    beginDrag(Gesture.VERTICAL, event)
-                } else if (abs(dx) > touchSlop) {
-                    removeCallbacks(longPress)
-                    gesture = if (isWiderThanTerminal()) Gesture.HORIZONTAL else Gesture.IGNORED
-                    if (gesture == Gesture.HORIZONTAL) beginDrag(Gesture.HORIZONTAL, event)
+                when (resolveDrag(event.x - downX, event.y - downY) ?: return) {
+                    TerminalDrag.VERTICAL -> {
+                        beginDrag(Gesture.VERTICAL, event)
+                    }
+
+                    TerminalDrag.HORIZONTAL -> {
+                        beginDrag(Gesture.HORIZONTAL, event)
+                    }
+
+                    TerminalDrag.PAGE -> {
+                        removeCallbacks(longPress)
+                        gesture = Gesture.IGNORED
+                    }
                 }
             }
 
@@ -797,11 +812,6 @@ class TerminalSurfaceView(
     private fun isFollowing(): Boolean = controller?.isFollowing?.value == true
 
     private fun isInteracting(): Boolean = gesture == Gesture.VERTICAL || gesture == Gesture.HORIZONTAL || momentum.isActive
-
-    private fun isWiderThanTerminal(): Boolean {
-        val locked = sizeLock.locked ?: return false
-        return columnCount * metrics.cellWidth > locked.width + HALF_PIXEL
-    }
 
     private fun visibleSize(): Size? = sizeLock.locked?.let { Size(it.width.toFloat(), it.height.toFloat()) }
 

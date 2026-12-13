@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -42,6 +43,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -63,6 +65,7 @@ fun ModifierKey(
     sticky: StickyModifier,
     background: Color,
     foreground: Color,
+    enabled: Boolean,
     onToggle: () -> Unit,
     onSelect: (TerminalModifier) -> Unit,
     modifier: Modifier = Modifier,
@@ -81,16 +84,19 @@ fun ModifierKey(
         modifier =
             modifier
                 .defaultMinSize(minWidth = KEY_MIN_WIDTH, minHeight = KEY_HEIGHT)
+                .alpha(if (enabled) 1f else DISABLED_ALPHA)
                 .onGloballyPositioned { keyCoordinates = it }
                 .semantics {
                     role = Role.Button
                     contentDescription = sticky.active.displayName
                     stateDescription = if (sticky.armed) ARMED else NOT_ARMED
+                    if (!enabled) return@semantics disabled()
                     onClick {
                         currentOnToggle()
                         true
                     }
-                }.pointerInput(Unit) {
+                }.pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         var cancelled = false
@@ -174,7 +180,7 @@ private fun ModifierPicker(
     ) {
         TerminalModifier.entries.forEach { entry ->
             val disabled = entry == active
-            val color = if (disabled) foreground.copy(alpha = DISABLED_ALPHA) else foreground
+            val color = if (disabled) foreground.copy(alpha = DISABLED_ROW_ALPHA) else foreground
             Row(
                 modifier =
                     Modifier
@@ -227,7 +233,7 @@ private const val ARMED = "On"
 private const val NOT_ARMED = "Off"
 private const val CHEVRON_ALPHA = 0.6f
 private const val BORDER_ALPHA = 0.2f
-private const val DISABLED_ALPHA = 0.4f
+private const val DISABLED_ROW_ALPHA = 0.4f
 private const val HIGHLIGHT_ALPHA = 0.18f
 private const val GLYPH_SIZE = 15
 private const val HALF = 0.5f

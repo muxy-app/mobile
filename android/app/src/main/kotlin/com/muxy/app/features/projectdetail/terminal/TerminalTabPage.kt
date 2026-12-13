@@ -1,7 +1,6 @@
 package com.muxy.app.features.projectdetail.terminal
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,8 +22,7 @@ fun TerminalTabPage(
     isActive: Boolean,
 ) {
     val ownership by session.ownership.collectAsStateWithLifecycle()
-    Box(modifier = Modifier.fillMaxSize()) {
-        TerminalScreen(controller = session.controller, settings = settings, isActive = isActive)
+    TerminalScreen(controller = session.controller, settings = settings, isActive = isActive, inputEnabled = ownership.canSend) {
         OwnershipOverlay(ownership, session::takeControl)
     }
 }

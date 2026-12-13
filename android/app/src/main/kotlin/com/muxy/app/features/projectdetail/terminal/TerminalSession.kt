@@ -43,6 +43,9 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 sealed interface TerminalOwnership {
+    val canSend: Boolean
+        get() = this == Owned || this == TakingOver
+
     data object Idle : TerminalOwnership
 
     data object TakingOver : TerminalOwnership
@@ -93,9 +96,6 @@ class TerminalSession(
     private var resizeJob: Job? = null
     private var clientTheme: ClientTerminalTheme = ThemeCatalog.muxy.clientTerminalTheme()
     private var lastSentClientTheme: ClientTerminalTheme? = null
-
-    private val canSend: Boolean
-        get() = mutableOwnership.value == TerminalOwnership.Owned || mutableOwnership.value == TerminalOwnership.TakingOver
 
     fun activate(
         state: ConnectionState,
@@ -236,12 +236,12 @@ class TerminalSession(
     }
 
     private fun transmit(bytes: ByteArray) {
-        if (bytes.isEmpty() || !canSend) return
+        if (bytes.isEmpty() || !mutableOwnership.value.canSend) return
         notify(Method.TERMINAL_INPUT, encoded(TerminalInputParams(pane, bytes)))
     }
 
     private fun forwardTerminalScroll(deltaY: Double): Boolean {
-        if (!canSend) return false
+        if (!mutableOwnership.value.canSend) return false
         notify(Method.TERMINAL_SCROLL, encoded(TerminalScrollParams(pane, 0.0, deltaY, true)))
         return true
     }

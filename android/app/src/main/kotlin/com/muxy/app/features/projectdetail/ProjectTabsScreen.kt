@@ -1,13 +1,11 @@
 package com.muxy.app.features.projectdetail
 
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
@@ -28,9 +26,8 @@ import com.muxy.app.design.components.TabStripItem
 import com.muxy.app.design.components.ThemedEmptyState
 import com.muxy.app.design.components.ThemedProminentButton
 import com.muxy.app.design.components.TopBarAction
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterIsInstance
+import com.muxy.app.features.terminal.TerminalController
+import com.muxy.app.features.terminal.TerminalPager
 import kotlinx.coroutines.launch
 
 data class ProjectTabsUiState(
@@ -49,6 +46,7 @@ fun ProjectTabsScreen(
     onCreate: () -> Unit,
     onBack: () -> Unit,
     onTool: (ProjectTool) -> Unit,
+    activeTerminal: TerminalController?,
     page: @Composable (tab: TabStripItem, isActive: Boolean) -> Unit,
 ) {
     ReportActiveTab(state.selectedTabId)
@@ -75,7 +73,7 @@ fun ProjectTabsScreen(
                 onClose = onClose,
                 onCreate = onCreate,
             )
-            TabPager(state.tabs, state.selectedTabId, onSelect, page)
+            TabPager(state.tabs, state.selectedTabId, onSelect, activeTerminal, page)
         }
     }
 }
@@ -94,43 +92,32 @@ fun TabPager(
     tabs: List<TabStripItem>,
     selectedTabId: Any?,
     onSelect: (TabStripItem) -> Unit,
+    activeTerminal: TerminalController?,
     page: @Composable (tab: TabStripItem, isActive: Boolean) -> Unit,
 ) {
     val selectedIndex = tabs.indexOfFirst { it.id == selectedTabId }
     val pagerState = rememberPagerState(initialPage = selectedIndex.coerceAtLeast(0)) { tabs.size }
     val currentTabs = rememberUpdatedState(tabs)
     val currentOnSelect = rememberUpdatedState(onSelect)
-    LaunchedEffect(selectedIndex) {
-        if (selectedIndex >= 0 && pagerState.currentPage != selectedIndex) pagerState.animateScrollToPage(selectedIndex)
-    }
-    LaunchedEffect(pagerState) { reportSwipes(pagerState) { page -> currentTabs.value.getOrNull(page)?.let(currentOnSelect.value) } }
-    HorizontalPager(
-        state = pagerState,
-        modifier = Modifier.fillMaxSize(),
-        key = { tabs[it].id },
-    ) { index ->
-        page(tabs[index], pagerState.settledPage == index)
-    }
-}
-
-private suspend fun reportSwipes(
-    pagerState: PagerState,
-    onSwipe: (Int) -> Unit,
-) {
-    coroutineScope {
-        var isDragged = false
-        launch {
-            pagerState.interactionSource.interactions
-                .filterIsInstance<DragInteraction.Start>()
-                .collect { isDragged = true }
+    LaunchedEffect(pagerState, selectedTabId, selectedIndex) {
+        if (selectedIndex < 0) return@LaunchedEffect
+        if (pagerState.currentPage != selectedIndex || pagerState.currentPageOffsetFraction != 0f) {
+            launch { pagerState.animateScrollToPage(selectedIndex) }.join()
         }
-        snapshotFlow { pagerState.isScrollInProgress }
-            .filter { !it }
-            .collect {
-                if (!isDragged) return@collect
-                isDragged = false
-                onSwipe(pagerState.currentPage)
+        snapshotFlow { pagerState.settledPage.takeUnless { pagerState.isScrollInProgress } }
+            .collect { page ->
+                if (page == null || page == selectedIndex) return@collect
+                currentTabs.value.getOrNull(page)?.let(currentOnSelect.value)
             }
+    }
+    TerminalPager(activeTerminal) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            key = { tabs[it].id },
+        ) { index ->
+            page(tabs[index], index == selectedIndex && index == pagerState.settledPage)
+        }
     }
 }
 

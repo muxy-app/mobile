@@ -5,46 +5,37 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,26 +44,22 @@ import com.muxy.app.design.LocalAppTheme
 import com.muxy.app.design.components.PageMargin
 import com.muxy.app.design.components.SurfaceCorners
 import com.muxy.app.design.rgbColor
-import com.muxy.app.features.terminalkit.TerminalAccessoryBar
 import com.muxy.app.features.terminalkit.TerminalAccessoryBarDefaults
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TerminalScreen(
     controller: TerminalController,
     settings: TerminalSettings,
     isActive: Boolean,
+    inputEnabled: Boolean,
     modifier: Modifier = Modifier,
+    overlay: @Composable () -> Unit,
 ) {
-    val theme = LocalAppTheme.current
-    val palette = theme.terminalPalette
-    val background = rgbColor(palette.background)
+    val palette = LocalAppTheme.current.terminalPalette
     val handle = remember(controller) { TerminalSurfaceHandle(controller) }
-    val imeVisible = WindowInsets.isImeVisible
-    SideEffect { handle.keyboardVisible = imeVisible }
+    if (isActive) TerminalFocus(handle, settings.autoFocus, inputEnabled)
     val mode by controller.mode.collectAsStateWithLifecycle()
     val following by controller.isFollowing.collectAsStateWithLifecycle()
-    val sticky by controller.sticky.collectAsStateWithLifecycle()
     val notice by controller.notice.collectAsStateWithLifecycle()
     val historyStart by controller.showsHistoryStart.collectAsStateWithLifecycle()
     val sendingImages by controller.sendingImagesNotice.collectAsStateWithLifecycle()
@@ -81,76 +68,48 @@ fun TerminalScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PICKER_SELECTION_LIMIT)) { uris ->
             if (uris.isNotEmpty()) handle.sendImages(uris)
         }
-    SideEffect { handle.onPickImages = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
+    DisposableEffect(handle, imagePicker) {
+        handle.onPickImages = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        onDispose { handle.onPickImages = null }
+    }
 
-    val density = LocalDensity.current
-    var islandTop by remember { mutableFloatStateOf(0f) }
-    var barTop by remember { mutableFloatStateOf(Float.MAX_VALUE) }
-    val gapPx = with(density) { TerminalIsland.keyboardGap.toPx() }
-    SideEffect { handle.occlusionSpacing = with(density) { (TerminalIsland.keyboardGap + TerminalIsland.contentInset).toPx() } }
-
-    Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(start = PageMargin.horizontal, end = PageMargin.horizontal, top = TerminalIsland.margin)
-                        .onGloballyPositioned { islandTop = it.boundsInWindow().top }
-                        .clip(VisibleIslandShape(barTop - gapPx - islandTop))
-                        .background(background),
-            ) {
+    BoxWithConstraints(
+        modifier =
+            modifier.fillMaxSize().padding(
+                start = PageMargin.horizontal,
+                end = PageMargin.horizontal,
+                top = TerminalIsland.margin,
+                bottom = TerminalAccessoryBarDefaults.height + TerminalIsland.keyboardGap,
+            ),
+    ) {
+        val fullHeight = constraints.maxHeight
+        Box(
+            Modifier
+                .fillMaxSize()
+                .imePadding()
+                .clip(RoundedCornerShape(SurfaceCorners.card))
+                .background(rgbColor(palette.background)),
+        ) {
+            key(handle) {
                 AndroidView(
                     factory = { context -> TerminalSurfaceView(context).also(handle::attach) },
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(TerminalIsland.contentInset)
-                            .onGloballyPositioned { handle.surfacePlaced(it.boundsInWindow().bottom) },
+                    modifier = Modifier.fillMaxSize().terminalViewport(fullHeight, handle).terminalDragPriority(handle),
                     onRelease = handle::release,
                     update = { view -> view.bind(controller, palette, settings.useNerdFont) },
                 )
             }
-            Spacer(modifier = Modifier.height(TerminalAccessoryBarDefaults.height + TerminalIsland.keyboardGap))
-        }
-        Column(
-            modifier =
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .imePadding(),
-        ) {
             if (mode == TerminalMode.HISTORY || !following) {
-                BackToLiveButton(Modifier.align(Alignment.End), controller::returnToLive)
+                BackToLiveButton(Modifier.align(Alignment.BottomEnd), controller::returnToLive)
             }
-            TerminalAccessoryBar(
-                sticky = sticky,
-                canCopy = handle.canCopy,
-                canAttachImages = controller.acceptsImages,
-                keyboardVisible = imeVisible,
-                background = theme.groupedBackground,
-                foreground = theme.foreground,
-                actions = handle,
-                modifier =
-                    Modifier.onGloballyPositioned {
-                        val top = it.boundsInWindow().top
-                        barTop = top
-                        handle.barPlaced(top)
-                    },
+            TerminalNotices(
+                canFitToPhone = canFitToPhone,
+                onFitToPhone = controller::fitToPhone,
+                historyStart = historyStart,
+                notices = listOfNotNull(sendingImages, notice),
+                modifier = Modifier.align(Alignment.TopCenter),
             )
+            overlay()
         }
-        TerminalNotices(
-            canFitToPhone = canFitToPhone,
-            onFitToPhone = controller::fitToPhone,
-            historyStart = historyStart,
-            notices = listOfNotNull(sendingImages, notice),
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = TerminalIsland.margin),
-        )
-    }
-
-    LaunchedEffect(isActive, handle) {
-        if (isActive) handle.view?.activate(settings.autoFocus)
     }
 }
 
@@ -160,19 +119,34 @@ private object TerminalIsland {
     val keyboardGap = 10.dp
 }
 
-private class VisibleIslandShape(
-    private val visibleHeight: Float,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val radius = with(density) { SurfaceCorners.card.toPx() }
-        val height = visibleHeight.coerceIn(0f, size.height)
-        return Outline.Rounded(RoundRect(0f, 0f, size.width, height, CornerRadius(radius)))
+private fun Modifier.terminalViewport(
+    fullHeight: Int,
+    handle: TerminalSurfaceHandle,
+): Modifier =
+    padding(TerminalIsland.contentInset).clipToBounds().layout { measurable, visible ->
+        val gridHeight = (fullHeight - 2 * TerminalIsland.contentInset.roundToPx()).coerceAtLeast(0)
+        val surface = measurable.measure(Constraints.fixed(visible.maxWidth, gridHeight))
+        layout(visible.maxWidth, visible.maxHeight) {
+            surface.place(0, 0)
+            handle.view?.setKeyboardOcclusion((gridHeight - visible.maxHeight).toFloat())
+        }
     }
-}
+
+private fun Modifier.terminalDragPriority(handle: TerminalSurfaceHandle): Modifier =
+    pointerInput(handle) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val view = handle.view ?: return@awaitEachGesture
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed || change.isConsumed) break
+                val delta = change.position - down.position
+                val drag = view.resolveDrag(delta.x, delta.y) ?: continue
+                if (drag != TerminalDrag.PAGE) view.parent?.requestDisallowInterceptTouchEvent(true)
+                break
+            }
+        }
+    }
 
 @Composable
 private fun BackToLiveButton(

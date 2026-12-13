@@ -7,51 +7,25 @@ struct TerminalScreenView: View {
     let isDisconnected: Bool
 
     @Environment(\.appTheme) private var theme
-    @Environment(\.isActiveTabPage) private var isActive
-    @State private var keyboardOffset: CGFloat = 0
     @State private var isPickingImages = false
     @State private var pickedImages: [PhotosPickerItem] = []
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        TerminalIsland(
+            background: ThemeColor(rgb: theme.terminalPalette.background).color,
+            isFollowing: controller.mode == .live && controller.isFollowing,
+            jumpToLive: controller.returnToLive
+        ) {
             TerminalSurfaceRepresentable(
                 controller: controller,
                 palette: theme.terminalPalette,
                 useNerdFont: settings.useNerdFont,
-                autoFocus: settings.autoFocusTerminal,
-                isActive: isActive,
-                onKeyboardOffsetChange: { keyboardOffset = $0 },
                 onPickImages: { isPickingImages = true }
             )
-            .padding(TerminalViewportState.contentInset)
-
+        } overlay: {
             overlay
-
-            if controller.mode == .history || !controller.isFollowing {
-                JumpToLiveButton(action: controller.returnToLive)
-                    .padding(PageMargin.horizontal)
-                    .padding(.bottom, keyboardOffset)
-            }
+            notices
         }
-        .overlay(alignment: .top) {
-            VStack(spacing: 8) {
-                if controller.canFitToPhone, !isDisconnected {
-                    FitToPhoneButton(action: controller.fitToPhone)
-                        .padding(.top, 12)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                if controller.showsHistoryStart {
-                    noticeView("Start of history")
-                }
-                if let notice = controller.sendingImagesNotice {
-                    noticeView(notice)
-                }
-                if let notice = controller.notice {
-                    noticeView(notice)
-                }
-            }
-        }
-        .keyboardIsland(bottomInset: keyboardOffset, background: ThemeColor(rgb: theme.terminalPalette.background).color)
         .photosPicker(
             isPresented: $isPickingImages,
             selection: $pickedImages,
@@ -63,6 +37,26 @@ struct TerminalScreenView: View {
             pickedImages = []
             sendPickedImages(items)
         }
+    }
+
+    private var notices: some View {
+        VStack(spacing: 8) {
+            if controller.canFitToPhone, !isDisconnected {
+                FitToPhoneButton(action: controller.fitToPhone)
+                    .padding(.top, 12)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            if controller.showsHistoryStart {
+                noticeView("Start of history")
+            }
+            if let notice = controller.sendingImagesNotice {
+                noticeView(notice)
+            }
+            if let notice = controller.notice {
+                noticeView(notice)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private func sendPickedImages(_ items: [PhotosPickerItem]) {
@@ -120,25 +114,24 @@ private struct TerminalSurfaceRepresentable: UIViewRepresentable {
     let controller: TerminalController
     let palette: ThemePalette
     let useNerdFont: Bool
-    let autoFocus: Bool
-    let isActive: Bool
-    let onKeyboardOffsetChange: (CGFloat) -> Void
     let onPickImages: () -> Void
 
     func makeUIView(context: Context) -> TerminalSurfaceView {
-        let view = TerminalSurfaceView(controller: controller, theme: palette, useNerdFont: useNerdFont)
-        view.onKeyboardOffsetChange = onKeyboardOffsetChange
-        view.onPickImages = onPickImages
-        view.update(theme: palette, useNerdFont: useNerdFont, autoFocus: autoFocus, isActive: isActive)
-        view.alignAccessory(toPager: context.environment.tabPagerFrame)
-        return view
+        TerminalSurfaceView(controller: controller, theme: palette, useNerdFont: useNerdFont)
     }
 
     func updateUIView(_ view: TerminalSurfaceView, context: Context) {
-        view.onKeyboardOffsetChange = onKeyboardOffsetChange
         view.onPickImages = onPickImages
-        view.update(theme: palette, useNerdFont: useNerdFont, autoFocus: autoFocus, isActive: isActive)
-        view.alignAccessory(toPager: context.environment.tabPagerFrame)
+        let keyboard = context.environment.terminalKeyboardVisible
+        view.update(
+            theme: palette,
+            useNerdFont: useNerdFont,
+            keyboardVisible: keyboard.wrappedValue,
+            isActive: context.environment.isActiveTabPage,
+            onKeyboardDismissed: { keyboard.wrappedValue = false }
+        )
+        let offset = context.environment.terminalKeyboardOffset
+        context.animate { view.setKeyboardOffset(offset) }
     }
 
     static func dismantleUIView(_ view: TerminalSurfaceView, coordinator: ()) {

@@ -16,6 +16,7 @@ struct ProjectDetailView: View {
             onSelect: { viewModel.select($0) },
             onClose: { viewModel.closeTab($0) },
             onCreate: { viewModel.createTab() },
+            accessory: { viewModel.terminalSession(for: $0)?.accessory },
             page: tabView(for:)
         )
         .toolbar {

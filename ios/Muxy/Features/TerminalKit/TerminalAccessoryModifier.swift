@@ -73,6 +73,7 @@ struct DPadControl: View {
         .frame(width: outerSize, height: outerSize)
         .contentShape(Circle())
         .glassEffect(.regular.interactive(), in: Circle())
+        .onDisappear { stopRepeating() }
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { value in handleDrag(translation: value.translation) }
