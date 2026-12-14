@@ -60,6 +60,8 @@ jobs:
   ios:
     if: ${{ inputs.release_ios }}
     needs: validate
+    permissions:
+      contents: write
     uses: ./.github/workflows/ios-release.yml
     with:
       version: ${{ needs.validate.outputs.version }}
@@ -70,6 +72,8 @@ jobs:
   android:
     if: ${{ inputs.release_android }}
     needs: validate
+    permissions:
+      contents: write
     uses: ./.github/workflows/android-release.yml
     with:
       version_name: ${{ needs.validate.outputs.version }}
