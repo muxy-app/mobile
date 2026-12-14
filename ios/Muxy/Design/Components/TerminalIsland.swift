@@ -1,12 +1,51 @@
+import OSLog
 import SwiftUI
 import UIKit
 
+struct TerminalIslandLayout {
+    static let reservedHeight = TerminalAccessoryView.height + TerminalViewportState.keyboardGap
+
+    let hostFrame: CGRect
+    let keyboardOffset: CGFloat
+
+    init(bounds: CGRect, visibleHeight: CGFloat) {
+        let height = max(0, bounds.height - Self.reservedHeight)
+        let contentHeight = max(0, height - 2 * TerminalViewportState.contentInset)
+        hostFrame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+        keyboardOffset = min(contentHeight, max(0, height - visibleHeight))
+    }
+}
+
 protocol TerminalIslandViewport: UIView {
-    var accessoryBar: TerminalAccessoryModel { get }
     func setKeyboardOffset(_ offset: CGFloat)
 }
 
 typealias TerminalViewportAttachment = (any TerminalIslandViewport) -> Void
+
+final class TerminalViewportMount<Viewport: TerminalIslandViewport>: UIView, TerminalIslandViewport {
+    private weak var content: Viewport?
+
+    var viewport: Viewport? {
+        guard let content, content.superview === self else { return nil }
+        return content
+    }
+
+    init(_ viewport: Viewport) {
+        content = viewport
+        super.init(frame: viewport.bounds)
+        viewport.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(viewport)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    func setKeyboardOffset(_ offset: CGFloat) {
+        viewport?.setKeyboardOffset(offset)
+    }
+}
 
 struct TerminalIsland<Content: View>: UIViewControllerRepresentable {
     let background: UIColor
@@ -24,6 +63,8 @@ struct TerminalIsland<Content: View>: UIViewControllerRepresentable {
         let root = IslandContent(
             content: content,
             theme: theme,
+            isActive: context.environment.isActiveTabPage,
+            keyboardVisible: context.environment.terminalKeyboardVisible,
             attachViewport: { [weak controller] in controller?.attachViewport($0) }
         )
         controller.updateContent(root, background: background)
@@ -33,23 +74,25 @@ struct TerminalIsland<Content: View>: UIViewControllerRepresentable {
     struct IslandContent: View {
         let content: (@escaping TerminalViewportAttachment) -> Content
         let theme: AppTheme
+        let isActive: Bool
+        let keyboardVisible: Binding<Bool>
         let attachViewport: TerminalViewportAttachment
 
         var body: some View {
             content(attachViewport)
                 .environment(\.appTheme, theme)
+                .environment(\.isActiveTabPage, isActive)
+                .environment(\.terminalKeyboardVisible, keyboardVisible)
                 .tint(theme.accent)
         }
     }
 
     final class Controller: UIViewController {
         private let island = UIView()
-        private let keypad = UIView()
         private weak var viewport: (any TerminalIslandViewport)?
         private var host: UIHostingController<IslandContent>?
-        private var keypadHost: UIHostingController<TerminalAccessoryView>?
         private var jumpButton: (UIView & UIContentView)?
-        private var keyboardOffset = TerminalAccessoryView.height + TerminalViewportState.keyboardGap
+        private var keyboardOffset: CGFloat = 0
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -57,30 +100,25 @@ struct TerminalIsland<Content: View>: UIViewControllerRepresentable {
             island.clipsToBounds = true
             island.layer.cornerRadius = SurfaceCorner.card
             island.layer.cornerCurve = .continuous
+            island.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(island)
-
-            view.keyboardLayoutGuide.followsUndockedKeyboard = false
-            view.keyboardLayoutGuide.usesBottomSafeArea = false
-            keypad.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(keypad)
+            let bottom = island.bottomAnchor.constraint(
+                equalTo: view.terminalKeyboardAnchor(),
+                constant: -TerminalIslandLayout.reservedHeight
+            )
+            bottom.priority = .defaultHigh
             NSLayoutConstraint.activate([
-                keypad.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                keypad.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                keypad.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-                keypad.heightAnchor.constraint(equalToConstant: TerminalAccessoryView.height),
+                island.topAnchor.constraint(equalTo: view.topAnchor),
+                island.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                island.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                island.heightAnchor.constraint(greaterThanOrEqualToConstant: 0),
+                bottom
             ])
         }
 
         func attachViewport(_ viewport: any TerminalIslandViewport) {
             self.viewport = viewport
             viewport.setKeyboardOffset(keyboardOffset)
-            let bar = TerminalAccessoryView(model: viewport.accessoryBar)
-            if let keypadHost {
-                keypadHost.rootView = bar
-                return
-            }
-            keypadHost = install(bar, in: keypad)
-            layoutKeypad()
         }
 
         func updateContent(_ content: IslandContent, background: UIColor) {
@@ -89,18 +127,16 @@ struct TerminalIsland<Content: View>: UIViewControllerRepresentable {
                 host.rootView = content
                 return
             }
-            host = install(content, in: island)
-        }
-
-        private func install<Root: View>(_ root: Root, in container: UIView) -> UIHostingController<Root> {
-            let child = UIHostingController(rootView: root)
+            let child = UIHostingController(rootView: content)
             child.safeAreaRegions = []
+            addChild(child)
             child.view.backgroundColor = .clear
             child.view.autoresizingMask = []
-            addChild(child)
-            container.addSubview(child.view)
+            child.view.frame = .zero
+            island.addSubview(child.view)
             child.didMove(toParent: self)
-            return child
+            host = child
+            view.setNeedsLayout()
         }
 
         func updateJumpButton(action: (() -> Void)?, theme: AppTheme) {
@@ -125,20 +161,13 @@ struct TerminalIsland<Content: View>: UIViewControllerRepresentable {
 
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
-            let inset = TerminalViewportState.contentInset
-            let contentBounds = view.bounds.insetBy(dx: inset, dy: inset)
-            guard !contentBounds.isEmpty, !keypad.frame.isEmpty else { return }
-            keyboardOffset = TerminalViewportState.keyboardOverlap(in: contentBounds, keyboardFrame: keypad.frame)
-            island.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: view.bounds.height - keyboardOffset)
-            host?.view.frame = view.bounds
-            viewport?.setKeyboardOffset(keyboardOffset)
-            layoutKeypad()
+            let layout = TerminalIslandLayout(bounds: view.bounds, visibleHeight: island.bounds.height)
+            host?.view.frame = layout.hostFrame
             layoutJumpButton()
-        }
-
-        private func layoutKeypad() {
-            let insets = TerminalAccessoryInsets(page: view.safeAreaLayoutGuide.layoutFrame, bar: keypad.frame)
-            keypadHost?.view.frame = keypad.bounds.inset(by: UIEdgeInsets(top: 0, left: insets.leading, bottom: 0, right: insets.trailing))
+            guard keyboardOffset != layout.keyboardOffset else { return }
+            keyboardOffset = layout.keyboardOffset
+            Log.terminal.debug("terminal layout: grid host=\(layout.hostFrame.height, privacy: .public) visible=\(self.island.bounds.height, privacy: .public) keyboard=\(layout.keyboardOffset, privacy: .public)")
+            viewport?.setKeyboardOffset(keyboardOffset)
         }
 
         private func layoutJumpButton() {

@@ -10,7 +10,8 @@ protocol TerminalInputViewDelegate: AnyObject {
     func inputViewCaretRect(_ inputView: TerminalInputView) -> CGRect
 }
 
-final class TerminalInputView: UIView, UITextInput {
+final class TerminalInputView: UIView, UITextInput, TerminalKeyboardInput {
+    lazy var keyboardFocus = TerminalInputFocus(self)
     weak var delegate: TerminalInputViewDelegate?
     weak var inputDelegate: UITextInputDelegate?
     var markedTextStyle: [NSAttributedString.Key: Any]?
@@ -30,8 +31,7 @@ final class TerminalInputView: UIView, UITextInput {
 
     private var state = TerminalTextInputState()
     private let repeater = KeyRepeater()
-    private var isSoftKeyboardHidden = false
-    private let hiddenKeyboard = UIView(frame: .zero)
+    private var customInputView: UIView?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -49,26 +49,13 @@ final class TerminalInputView: UIView, UITextInput {
     }
 
     override var inputView: UIView? {
-        isSoftKeyboardHidden ? hiddenKeyboard : nil
+        get { customInputView }
+        set { customInputView = newValue }
     }
 
-    var softKeyboardHidden: Bool {
-        isSoftKeyboardHidden
-    }
-
-    func setSoftKeyboardHidden(_ hidden: Bool) {
-        guard isSoftKeyboardHidden != hidden else { return }
-        isSoftKeyboardHidden = hidden
-        if isFirstResponder {
-            reloadInputViews()
-        }
-    }
-
-    func toggleSoftKeyboard() {
-        setSoftKeyboardHidden(!isSoftKeyboardHidden)
-        if !isFirstResponder {
-            _ = becomeFirstResponder()
-        }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        keyboardFocus.sync()
     }
 
     @discardableResult

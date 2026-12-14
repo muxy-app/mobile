@@ -31,19 +31,15 @@ struct SSHTerminalView: View {
         if viewModel.tabs.isEmpty {
             emptyState
         } else {
-            tabContent
-        }
-    }
-
-    private var tabContent: some View {
-        TabView(selection: selectionBinding) {
-            ForEach(viewModel.tabs) { tab in
+            TerminalTabPager(
+                tabs: viewModel.tabs,
+                selectedTabID: viewModel.selectedTabID,
+                onSelect: viewModel.select,
+                accessory: { viewModel.terminalSession(for: $0).accessory }
+            ) { tab in
                 SSHTerminalTabView(session: viewModel.terminalSession(for: tab))
-                    .tabPage(isActive: tab.id == viewModel.selectedTabID)
-                    .tag(Optional(tab.id))
             }
         }
-        .tabViewStyle(.page(indexDisplayMode: .never))
     }
 
     private var emptyState: some View {
@@ -55,15 +51,5 @@ struct SSHTerminalView: View {
             Button("New Tab") { viewModel.createTab() }
                 .buttonStyle(ThemedProminentButtonStyle())
         }
-    }
-
-    private var selectionBinding: Binding<UUID?> {
-        Binding(
-            get: { viewModel.selectedTabID },
-            set: { newValue in
-                guard let newValue, let tab = viewModel.tabs.first(where: { $0.id == newValue }) else { return }
-                viewModel.select(tab)
-            }
-        )
     }
 }

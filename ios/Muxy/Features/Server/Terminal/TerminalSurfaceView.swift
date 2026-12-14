@@ -29,7 +29,6 @@ final class TerminalSurfaceView: UIView, TerminalIslandViewport, UIScrollViewDel
     private var wheelLocation: CGPoint = .zero
     private let canvas: TerminalCanvasView
     private let input = TerminalInputView()
-    let accessoryBar = TerminalAccessoryModel()
     private var displayLink: DisplayLinkDriver?
     private var editMenu: UIEditMenuInteraction?
     private var theme: ThemePalette
@@ -48,12 +47,9 @@ final class TerminalSurfaceView: UIView, TerminalIslandViewport, UIScrollViewDel
     private var selection: TerminalSelection? {
         didSet {
             canvas.selection = selection
-            accessoryBar.canCopySelection = selection != nil
+            controller.accessory.canCopySelection = selection != nil
         }
     }
-
-    private var autoFocus = false
-    private var isActive = false
 
     init(controller: TerminalController, theme: ThemePalette, useNerdFont: Bool) {
         self.controller = controller
@@ -74,11 +70,19 @@ final class TerminalSurfaceView: UIView, TerminalIslandViewport, UIScrollViewDel
         nil
     }
 
-    func update(theme: ThemePalette, useNerdFont: Bool, autoFocus: Bool, isActive: Bool) {
-        let becameActiveOrInactive = isActive != self.isActive
-        self.autoFocus = autoFocus
-        self.isActive = isActive
-        if becameActiveOrInactive { syncFocus() }
+    func update(
+        theme: ThemePalette,
+        useNerdFont: Bool,
+        keyboardVisible: Bool,
+        isActive: Bool,
+        onKeyboardDismissed: @escaping @MainActor () -> Void
+    ) {
+        if isActive, keyboardVisible, input.inputView != nil {
+            stopMomentum()
+            viewportState.followCursor()
+            setNeedsLayout()
+        }
+        input.keyboardFocus.update(isActive: isActive, keyboardVisible: keyboardVisible, onKeyboardDismissed: onKeyboardDismissed)
         guard theme != self.theme || useNerdFont != self.useNerdFont else { return }
         self.theme = theme
         self.useNerdFont = useNerdFont
@@ -89,7 +93,7 @@ final class TerminalSurfaceView: UIView, TerminalIslandViewport, UIScrollViewDel
     func detachFromController() {
         guard controller.display === self else { return }
         controller.display = nil
-        controller.onModifierStateChange = nil
+        controller.accessory.canCopySelection = false
     }
 
     override func didMoveToWindow() {
@@ -99,40 +103,12 @@ final class TerminalSurfaceView: UIView, TerminalIslandViewport, UIScrollViewDel
             historyPullDistance = 0
             displayLink?.stop()
             displayLink = nil
-            Log.terminal.debug("focus: surface left window, active=\(self.isActive, privacy: .public)")
-            input.resignFirstResponder()
             return
         }
         let link = DisplayLinkDriver { [weak self] in self?.renderFrame() }
         link.start()
         displayLink = link
         screenNeedsRefresh()
-        input.setSoftKeyboardHidden(!autoFocus)
-        accessoryBar.keyboardVisible = autoFocus
-        syncFocus()
-    }
-
-    private func syncFocus() {
-        guard window != nil, isActive else {
-            releaseFocusUnlessTakenOver()
-            return
-        }
-        guard !input.isFirstResponder else { return }
-        if let transition = activeNavigationTransition {
-            transition.animate(alongsideTransition: nil) { [weak self] _ in self?.syncFocus() }
-            return
-        }
-        Log.terminal.debug("focus: surface became active, taking first responder")
-        input.becomeFirstResponder()
-    }
-
-    private func releaseFocusUnlessTakenOver() {
-        guard input.isFirstResponder else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.isActive, self.input.isFirstResponder else { return }
-            Log.terminal.debug("focus: no terminal took over, surface resigning first responder")
-            self.input.resignFirstResponder()
-        }
     }
 
     override func layoutSubviews() {
@@ -389,19 +365,13 @@ final class TerminalSurfaceView: UIView, TerminalIslandViewport, UIScrollViewDel
 
     private func configureInput() {
         input.delegate = self
-        accessoryBar.onKey = { [weak self] key in self?.press(TerminalKeyStroke(key)) }
-        accessoryBar.onText = { [weak self] text in self?.sendFromAccessory(text) }
-        accessoryBar.onPaste = { [weak self] in self?.pasteFromClipboard() }
-        accessoryBar.onCopy = { [weak self] in self?.copySelection() }
-        accessoryBar.onAttachImages = { [weak self] in self?.onPickImages?() }
-        accessoryBar.canAttachImages = true
-        accessoryBar.onModifierToggle = { [weak self] armed in self?.controller.setModifierArmed(armed) }
-        accessoryBar.onModifierChange = { [weak self] modifier in self?.controller.selectModifier(modifier) }
-        accessoryBar.onKeyboardToggle = { [weak self] in self?.toggleSoftKeyboard() }
-        controller.onModifierStateChange = { [weak self] modifier, armed in
-            self?.accessoryBar.syncActiveModifier(modifier)
-            self?.accessoryBar.syncModifierArmed(armed)
-        }
+        let accessory = controller.accessory
+        accessory.input = input
+        accessory.onKey = { [weak self] key in self?.press(TerminalKeyStroke(key)) }
+        accessory.onText = { [weak self] text in self?.sendFromAccessory(text) }
+        accessory.onPaste = { [weak self] in self?.pasteFromClipboard() }
+        accessory.onCopy = { [weak self] in self?.copySelection() }
+        accessory.onAttachImages = { [weak self] in self?.onPickImages?() }
     }
 
     private func configureGestures() {
@@ -449,7 +419,7 @@ final class TerminalSurfaceView: UIView, TerminalIslandViewport, UIScrollViewDel
         controller.viewportDidChange(size)
     }
 
-    private func renderFrame() {
+    func renderFrame() {
         displayLink?.pause()
         guard needsScreen else { return }
         guard controller.mode == .live else { return }
@@ -663,16 +633,6 @@ final class TerminalSurfaceView: UIView, TerminalIslandViewport, UIScrollViewDel
         guard let selection else { return }
         UIPasteboard.general.string = selection.text(in: lines, columnCount: columnCount)
         self.selection = nil
-    }
-
-    private func toggleSoftKeyboard() {
-        if input.softKeyboardHidden {
-            stopMomentum()
-            viewportState.followCursor()
-            setNeedsLayout()
-        }
-        input.toggleSoftKeyboard()
-        accessoryBar.keyboardVisible = !input.softKeyboardHidden
     }
 
     private func cell(at point: CGPoint) -> TerminalCellPosition? {

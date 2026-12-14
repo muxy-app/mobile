@@ -11,7 +11,7 @@ protocol TerminalDisplay: AnyObject {
 
 @MainActor
 @Observable
-final class TerminalController: Identifiable, TabStripItem {
+final class TerminalController: Identifiable, TabStripItem, TerminalAccessoryOwner {
     enum Phase: Equatable {
         case waiting
         case creating
@@ -51,10 +51,10 @@ final class TerminalController: Identifiable, TabStripItem {
     private(set) var isAtHistoryTop = false
     private(set) var sendingImagesNotice: String?
     private(set) var canFitToPhone = false
+    let accessory = TerminalAccessoryModel(canAttachImages: true)
 
     @ObservationIgnored weak var server: ServerController?
     @ObservationIgnored weak var display: (any TerminalDisplay)?
-    @ObservationIgnored var onModifierStateChange: ((TerminalModifier, Bool) -> Void)?
     @ObservationIgnored private(set) var channel: (any ServerTerminalChannel)?
     @ObservationIgnored private(set) var cachedScreen: Screen?
     @ObservationIgnored private(set) var viewportSize: TerminalGridSize?
@@ -66,8 +66,6 @@ final class TerminalController: Identifiable, TabStripItem {
     @ObservationIgnored private var historyPrefetchRevision = 0
     @ObservationIgnored private var historyEntry: ScrollbackRequest?
     @ObservationIgnored private var screenRevision = 0
-    @ObservationIgnored private(set) var activeModifier: TerminalModifier = .ctrl
-    @ObservationIgnored private(set) var modifierArmed = false
     @ObservationIgnored private(set) var isRetired = false
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
 
@@ -239,7 +237,7 @@ final class TerminalController: Identifiable, TabStripItem {
         guard let channel, !text.isEmpty else { return }
         returnToLive()
         if modifierArmed, let stroke = stickyStroke(for: text) {
-            setModifierState(activeModifier, armed: false)
+            setModifierArmed(false)
             channel.send(key: stroke.sdkKey, modifiers: stroke.sdkModifiers)
             return
         }
@@ -261,7 +259,7 @@ final class TerminalController: Identifiable, TabStripItem {
             return
         }
         let armed = TerminalKeyStroke(stroke.key, modifiers: stroke.modifiers.union(activeModifier.keyModifiers))
-        setModifierState(activeModifier, armed: false)
+        setModifierArmed(false)
         channel.send(key: armed.sdkKey, modifiers: armed.sdkModifiers)
     }
 
@@ -303,14 +301,6 @@ final class TerminalController: Identifiable, TabStripItem {
             column: UInt16(clamping: cell.column),
             modifiers: Self.noModifiers
         )
-    }
-
-    func setModifierArmed(_ armed: Bool) {
-        setModifierState(activeModifier, armed: armed)
-    }
-
-    func selectModifier(_ modifier: TerminalModifier) {
-        setModifierState(modifier, armed: false)
     }
 
     func prefetchHistory() {
@@ -472,12 +462,6 @@ final class TerminalController: Identifiable, TabStripItem {
         case .shift:
             return TerminalKeyStroke(.character(text.uppercased()))
         }
-    }
-
-    private func setModifierState(_ modifier: TerminalModifier, armed: Bool) {
-        activeModifier = modifier
-        modifierArmed = armed
-        onModifierStateChange?(modifier, armed)
     }
 
     private func updateDirectory(from screen: Screen) {

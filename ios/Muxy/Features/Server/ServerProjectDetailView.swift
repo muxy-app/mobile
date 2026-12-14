@@ -32,6 +32,7 @@ struct ServerProjectDetailView: View {
                 onSelect: { _ in },
                 onClose: { _ in },
                 onCreate: {},
+                accessory: { _ in nil },
                 page: { _ in EmptyView() }
             )
         }
@@ -111,6 +112,7 @@ private struct ServerProjectTabsView: View {
             onSelect: { model.select($0) },
             onClose: { model.close($0) },
             onCreate: { model.createTab() },
+            accessory: { $0.accessory },
             page: { tab in
                 TerminalScreenView(controller: tab, settings: settings, isDisconnected: server.isConnectionLost)
             }

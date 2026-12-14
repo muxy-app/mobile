@@ -21,7 +21,6 @@ private final class TerminalTouchDownGestureRecognizer: UIGestureRecognizer {
 @MainActor
 final class TerminalViewportHostView: UIView, TerminalIslandViewport, UIGestureRecognizerDelegate {
     let terminalView: FollowAwareTerminalView
-    var accessoryBar: TerminalAccessoryModel { terminalView.accessoryBar }
 
     private let keyboardOcclusionView = UIView()
     private lazy var viewportPanGesture = UIPanGestureRecognizer(target: self, action: #selector(handleViewportPan))
@@ -101,6 +100,11 @@ final class TerminalViewportHostView: UIView, TerminalIslandViewport, UIGestureR
 
     func cancelMomentum() {
         stopMomentum()
+    }
+
+    func terminalOutputDidChange() {
+        guard viewportState.needsCursorPlacement else { return }
+        setNeedsLayout()
     }
 
     func prepareForKeyboardPresentation() {

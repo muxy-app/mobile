@@ -1,71 +1,11 @@
-import Combine
 import SwiftUI
 import UIKit
-
-@MainActor
-final class TerminalAccessoryModel: ObservableObject {
-    @Published var modifierArmed: Bool = false
-    @Published var activeModifier: TerminalModifier = .ctrl
-    @Published var keyboardVisible: Bool = true
-    @Published var canCopySelection: Bool = false
-    @Published var canAttachImages: Bool = false
-
-    var onKey: ((TerminalKey) -> Void)?
-    var onText: ((String) -> Void)?
-    var onModifierToggle: ((Bool) -> Void)?
-    var onModifierChange: ((TerminalModifier) -> Void)?
-    var onKeyboardToggle: (() -> Void)?
-    var onPaste: (() -> Void)?
-    var onCopy: (() -> Void)?
-    var onAttachImages: (() -> Void)?
-
-    func setModifierArmed(_ armed: Bool) {
-        guard modifierArmed != armed else { return }
-        modifierArmed = armed
-        onModifierToggle?(armed)
-    }
-
-    func toggleModifier() {
-        setModifierArmed(!modifierArmed)
-    }
-
-    func selectModifier(_ modifier: TerminalModifier) {
-        guard activeModifier != modifier else { return }
-        activeModifier = modifier
-        onModifierChange?(modifier)
-        if modifierArmed { setModifierArmed(false) }
-    }
-
-    func syncModifierArmed(_ armed: Bool) {
-        guard modifierArmed != armed else { return }
-        modifierArmed = armed
-    }
-
-    func syncActiveModifier(_ modifier: TerminalModifier) {
-        guard activeModifier != modifier else { return }
-        activeModifier = modifier
-    }
-}
-
-nonisolated struct TerminalAccessoryInsets: Equatable {
-    let leading: CGFloat
-    let trailing: CGFloat
-
-    init(page: CGRect?, bar: CGRect?) {
-        guard let page, let bar else {
-            leading = 0
-            trailing = 0
-            return
-        }
-        leading = max(0, page.minX - bar.minX)
-        trailing = max(0, bar.maxX - page.maxX)
-    }
-}
 
 struct TerminalAccessoryView: View {
     static let height: CGFloat = 72
 
-    @ObservedObject var model: TerminalAccessoryModel
+    let model: TerminalAccessoryModel
+    @Binding var keyboardVisible: Bool
 
     private var fg: SwiftUI.Color { .primary }
 
@@ -142,16 +82,16 @@ struct TerminalAccessoryView: View {
             active: model.activeModifier,
             armed: model.modifierArmed,
             fg: fg,
-            onTap: { model.toggleModifier() },
+            onTap: { model.modifierArmed.toggle() },
             onSelect: { model.selectModifier($0) }
         )
     }
 
     private var keyboardButton: some View {
         Button {
-            model.onKeyboardToggle?()
+            keyboardVisible.toggle()
         } label: {
-            Image(systemName: model.keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard")
+            Image(systemName: keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(fg)
                 .frame(width: 44, height: 44)

@@ -4,8 +4,6 @@ struct SSHTerminalTabView: View {
     @Bindable var session: SSHTerminalSession
 
     @Environment(\.appTheme) private var appTheme
-    @Environment(\.isActiveTabPage) private var isActive
-    @AppStorage(AppSettingKey.autoFocusTerminal) private var autoFocusTerminal = false
     @State private var useNerdFont = AppSettings.storedUseNerdFont()
     @State private var fontSize = TerminalFont.defaultSize
 
@@ -27,8 +25,6 @@ struct SSHTerminalTabView: View {
                 theme: session.theme,
                 fontSize: fontSize,
                 useNerdFont: useNerdFont,
-                autoFocusTerminal: autoFocusTerminal,
-                isActive: isActive,
                 attachViewport: attachViewport
             )
             .padding(TerminalViewportState.contentInset)

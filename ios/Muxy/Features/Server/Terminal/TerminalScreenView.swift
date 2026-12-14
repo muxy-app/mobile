@@ -7,7 +7,6 @@ struct TerminalScreenView: View {
     let isDisconnected: Bool
 
     @Environment(\.appTheme) private var theme
-    @Environment(\.isActiveTabPage) private var isActive
     @State private var isPickingImages = false
     @State private var pickedImages: [PhotosPickerItem] = []
 
@@ -20,8 +19,6 @@ struct TerminalScreenView: View {
                 controller: controller,
                 palette: theme.terminalPalette,
                 useNerdFont: settings.useNerdFont,
-                autoFocus: settings.autoFocusTerminal,
-                isActive: isActive,
                 attachViewport: attachViewport,
                 onPickImages: { isPickingImages = true }
             )
@@ -116,24 +113,31 @@ private struct TerminalSurfaceRepresentable: UIViewRepresentable {
     let controller: TerminalController
     let palette: ThemePalette
     let useNerdFont: Bool
-    let autoFocus: Bool
-    let isActive: Bool
     let attachViewport: TerminalViewportAttachment
     let onPickImages: () -> Void
 
-    func makeUIView(context: Context) -> TerminalSurfaceView {
-        let view = TerminalSurfaceView(controller: controller, theme: palette, useNerdFont: useNerdFont)
-        updateUIView(view, context: context)
-        attachViewport(view)
-        return view
+    func makeUIView(context: Context) -> TerminalViewportMount<TerminalSurfaceView> {
+        let view = controller.display as? TerminalSurfaceView
+            ?? TerminalSurfaceView(controller: controller, theme: palette, useNerdFont: useNerdFont)
+        let mount = TerminalViewportMount(view)
+        attachViewport(mount)
+        return mount
     }
 
-    func updateUIView(_ view: TerminalSurfaceView, context: Context) {
+    func updateUIView(_ mount: TerminalViewportMount<TerminalSurfaceView>, context: Context) {
+        guard let view = mount.viewport else { return }
         view.onPickImages = onPickImages
-        view.update(theme: palette, useNerdFont: useNerdFont, autoFocus: autoFocus, isActive: isActive)
+        let keyboard = context.environment.terminalKeyboardVisible
+        view.update(
+            theme: palette,
+            useNerdFont: useNerdFont,
+            keyboardVisible: keyboard.wrappedValue,
+            isActive: context.environment.isActiveTabPage,
+            onKeyboardDismissed: { keyboard.wrappedValue = false }
+        )
     }
 
-    static func dismantleUIView(_ view: TerminalSurfaceView, coordinator: ()) {
-        view.detachFromController()
+    static func dismantleUIView(_ mount: TerminalViewportMount<TerminalSurfaceView>, coordinator: ()) {
+        mount.viewport?.detachFromController()
     }
 }

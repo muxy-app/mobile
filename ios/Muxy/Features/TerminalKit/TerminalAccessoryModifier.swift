@@ -76,11 +76,9 @@ struct DPadControl: View {
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { value in handleDrag(translation: value.translation) }
-                .onEnded { _ in
-                    resetThumb()
-                    stopRepeating()
-                }
+                .onEnded { _ in resetThumb() }
         )
+        .onDisappear { resetThumb() }
     }
 
     private func handleDrag(translation: CGSize) {
@@ -111,6 +109,7 @@ struct DPadControl: View {
     }
 
     private func resetThumb() {
+        stopRepeating()
         activeDirection = nil
         thumbOffset = .zero
     }
