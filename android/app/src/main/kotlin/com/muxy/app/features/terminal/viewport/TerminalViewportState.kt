@@ -11,7 +11,7 @@ class TerminalViewportState {
         private set
 
     private var followsCursor = false
-    private var bottomPlacementTarget: Float? = null
+    private var bottomPlacement: BottomPlacement? = null
 
     val needsCursorPlacement: Boolean
         get() = followsCursor && keyboardOffset > 0f
@@ -30,7 +30,13 @@ class TerminalViewportState {
             return
         }
         if (previousKeyboardOffset == 0f) followCursor()
-        bottomPlacementTarget = if (isAtBottom && followsCursor) maxOf(keyboardOffset, targetOffset) else null
+        bottomPlacement =
+            if (isAtBottom && followsCursor) {
+                bottomPlacement?.takeIf { it.tracks(keyboardOffset, targetOffset) }
+                    ?: BottomPlacement(previousKeyboardOffset, viewportOffset, targetOffset, wasAboveKeyboard)
+            } else {
+                null
+            }
         val raisedOffset = if (wasAboveKeyboard && (isAtBottom || !followsCursor)) keyboardOffset else viewportOffset
         viewportOffset = minOf(raisedOffset, keyboardOffset)
     }
@@ -42,14 +48,11 @@ class TerminalViewportState {
         if (!needsCursorPlacement || frame == null || viewportHeight <= 0f) return
         viewportOffset = minOf(viewportOffset, keyboardOffset)
         if (frame.bottom <= 0f || frame.top >= viewportHeight) return
-        val target = bottomPlacementTarget
-        bottomPlacementTarget = null
-        viewportOffset =
-            if (target != null && frame.bottom - viewportOffset > viewportHeight - target) {
-                frame.top.coerceIn(0f, keyboardOffset)
-            } else {
-                revealingOffset(frame, viewportOffset, viewportHeight - keyboardOffset, keyboardOffset)
-            }
+        bottomPlacement?.let { placement ->
+            viewportOffset = placement.offsetAt(keyboardOffset, frame, viewportHeight)
+            if (placement.finishedAt(keyboardOffset)) bottomPlacement = null
+        }
+        viewportOffset = revealingOffset(frame, viewportOffset, viewportHeight - keyboardOffset, keyboardOffset)
     }
 
     fun followCursor() {
@@ -58,7 +61,7 @@ class TerminalViewportState {
 
     fun stopFollowingCursor() {
         followsCursor = false
-        bottomPlacementTarget = null
+        bottomPlacement = null
     }
 
     fun consume(delta: Float): Float {
@@ -70,6 +73,44 @@ class TerminalViewportState {
         if (consumed == 0f) return delta
         viewportOffset = nextOffset
         return delta - consumed
+    }
+
+    private class BottomPlacement(
+        private val startHeight: Float,
+        private val startOffset: Float,
+        private val targetHeight: Float,
+        private val anchored: Boolean,
+    ) {
+        private var targetOffset: Float? = null
+
+        fun tracks(
+            height: Float,
+            target: Float,
+        ): Boolean =
+            (target == startHeight || target == targetHeight) &&
+                height in minOf(startHeight, targetHeight)..maxOf(startHeight, targetHeight)
+
+        fun finishedAt(height: Float): Boolean = height == startHeight || height == targetHeight
+
+        fun offsetAt(
+            height: Float,
+            frame: Rect,
+            viewportHeight: Float,
+        ): Float {
+            val end = targetOffset ?: destination(frame, viewportHeight).also { targetOffset = it }
+            if (targetHeight == startHeight) return end
+            val progress = ((height - startHeight) / (targetHeight - startHeight)).coerceIn(0f, 1f)
+            return startOffset + (end - startOffset) * progress
+        }
+
+        private fun destination(
+            frame: Rect,
+            viewportHeight: Float,
+        ): Float {
+            val covered = frame.bottom - startOffset > viewportHeight - targetHeight
+            if (anchored || covered) return frame.top.coerceIn(0f, targetHeight)
+            return minOf(startOffset, targetHeight)
+        }
     }
 
     companion object {

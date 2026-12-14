@@ -150,12 +150,13 @@ class TerminalSurfaceView(
         height: Float,
         targetHeight: Float,
     ) {
-        val next = height.coerceIn(0f, measuredHeight.toFloat())
+        val limit = measuredHeight.toFloat()
+        val next = height.coerceIn(0f, limit)
         if (abs(next - viewport.keyboardOffset) <= HALF_PIXEL) return
         stopMomentum()
         historyPullDistance = 0f
         val isAtBottom = isScrolledToBottom()
-        viewport.updateKeyboardOffset(next, isAtBottom = isAtBottom, targetOffset = targetHeight)
+        viewport.updateKeyboardOffset(next, isAtBottom = isAtBottom, targetOffset = targetHeight.coerceIn(0f, limit))
         placeCursorAboveKeyboard()
         Log.terminal.debug("keyboard overlap=$next viewport offset=${viewport.viewportOffset} at bottom=$isAtBottom")
         invalidate()
