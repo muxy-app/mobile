@@ -257,6 +257,60 @@ class TerminalViewportStateTest {
     }
 
     @Test
+    fun aTallerKeyboardMovesTheViewportFromItsCurrentPosition() {
+        val state = TerminalViewportState()
+        val cursor = cursorAt(240f)
+        state.updateKeyboardOffset(300f, isAtBottom = true)
+        state.placeCursor(cursor, 600f)
+        assertEquals(0f, state.viewportOffset)
+
+        listOf(301f to 2.4f, 350f to 120f, 400f to 240f).forEach { (height, expected) ->
+            state.updateKeyboardOffset(height, isAtBottom = true, targetOffset = 400f)
+            state.placeCursor(cursor, 600f)
+            assertEquals(expected, state.viewportOffset, 0.001f)
+        }
+    }
+
+    @Test
+    fun reversingAHeightChangeRestoresTheOriginalViewport() {
+        val state = TerminalViewportState()
+        val cursor = cursorAt(240f)
+        state.updateKeyboardOffset(300f, isAtBottom = true)
+        state.placeCursor(cursor, 600f)
+        state.updateKeyboardOffset(375f, isAtBottom = true, targetOffset = 400f)
+        state.placeCursor(cursor, 600f)
+        assertEquals(180f, state.viewportOffset)
+
+        state.updateKeyboardOffset(325f, isAtBottom = true, targetOffset = 300f)
+        state.placeCursor(cursor, 600f)
+        assertEquals(60f, state.viewportOffset)
+        state.updateKeyboardOffset(300f, isAtBottom = true, targetOffset = 300f)
+        state.placeCursor(cursor, 600f)
+        assertEquals(0f, state.viewportOffset)
+    }
+
+    @Test
+    fun openingMovesWithTheKeyboardBeforeItReachesTheCursor() {
+        val state = TerminalViewportState()
+        listOf(1f, 60f, 150f, 300f).forEach { height ->
+            state.updateKeyboardOffset(height, isAtBottom = true, targetOffset = 300f)
+            state.placeCursor(cursorAt(540f), 600f)
+            assertEquals(height, state.viewportOffset, 0.001f)
+        }
+    }
+
+    @Test
+    fun manualScrollingCancelsThePendingKeyboardDestination() {
+        val state = TerminalViewportState()
+        state.updateKeyboardOffset(150f, isAtBottom = true, targetOffset = 300f)
+        state.placeCursor(bottomCursor, 600f)
+        state.consume(-80f)
+        state.updateKeyboardOffset(300f, isAtBottom = true, targetOffset = 300f)
+        state.placeCursor(bottomCursor, 600f)
+        assertEquals(70f, state.viewportOffset)
+    }
+
+    @Test
     fun cursorMovementAfterKeyboardOpeningOnlyScrollsEnoughToStayVisible() {
         val state = TerminalViewportState()
         state.updateKeyboardOffset(300f, isAtBottom = true)

@@ -4,11 +4,8 @@ struct SSHTerminalTabView: View {
     @Bindable var session: SSHTerminalSession
 
     @Environment(\.appTheme) private var appTheme
-    @Environment(\.isActiveTabPage) private var isActive
-    @AppStorage(AppSettingKey.autoFocusTerminal) private var autoFocusTerminal = false
     @State private var useNerdFont = AppSettings.storedUseNerdFont()
     @State private var fontSize = TerminalFont.defaultSize
-    @State private var keyboardOffset: CGFloat = 0
 
     var body: some View {
         terminalSurface
@@ -19,27 +16,20 @@ struct SSHTerminalTabView: View {
     }
 
     private var terminalSurface: some View {
-        ZStack(alignment: .bottomTrailing) {
+        TerminalIsland(
+            background: session.theme.background,
+            jumpToLive: session.isFollowingBottom ? nil : { session.requestJumpToBottom() }
+        ) { attachViewport in
             TerminalViewContainer(
                 session: session,
                 theme: session.theme,
                 fontSize: fontSize,
                 useNerdFont: useNerdFont,
-                autoFocusTerminal: autoFocusTerminal,
-                isActive: isActive,
-                onKeyboardOffsetChange: { keyboardOffset = $0 }
+                attachViewport: attachViewport
             )
             .padding(TerminalViewportState.contentInset)
-
-            overlay
-
-            if !session.isFollowingBottom {
-                JumpToLiveButton(action: session.requestJumpToBottom)
-                    .padding(PageMargin.horizontal)
-                    .padding(.bottom, keyboardOffset)
-            }
+            .overlay { overlay }
         }
-        .keyboardIsland(bottomInset: keyboardOffset, background: session.theme.background.asColor)
     }
 
     @ViewBuilder
@@ -75,8 +65,4 @@ struct SSHTerminalTabView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(appTheme.groupedBackground)
     }
-}
-
-private extension UIColor {
-    var asColor: Color { Color(self) }
 }

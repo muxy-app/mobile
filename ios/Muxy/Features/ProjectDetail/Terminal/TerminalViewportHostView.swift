@@ -19,12 +19,10 @@ private final class TerminalTouchDownGestureRecognizer: UIGestureRecognizer {
 }
 
 @MainActor
-final class TerminalViewportHostView: UIView, UIGestureRecognizerDelegate {
+final class TerminalViewportHostView: UIView, TerminalIslandViewport, UIGestureRecognizerDelegate {
     let terminalView: FollowAwareTerminalView
-    var onKeyboardOffsetChange: ((CGFloat) -> Void)?
 
     private let keyboardOcclusionView = UIView()
-    private let keyboardGuideProbe = UIView()
     private lazy var viewportPanGesture = UIPanGestureRecognizer(target: self, action: #selector(handleViewportPan))
     private lazy var touchDownGesture = TerminalTouchDownGestureRecognizer { [weak self] in
         self?.stopMomentum()
@@ -38,7 +36,6 @@ final class TerminalViewportHostView: UIView, UIGestureRecognizerDelegate {
     private var momentumVelocity: CGFloat = 0
     private var momentumTimestamp: CFTimeInterval = 0
     private var momentumLocation: CGPoint = .zero
-    private var lastReportedKeyboardOffset: CGFloat = 0
 
     var isInteracting: Bool {
         switch viewportPanGesture.state {
@@ -53,15 +50,12 @@ final class TerminalViewportHostView: UIView, UIGestureRecognizerDelegate {
         self.terminalView = terminalView
         super.init(frame: .zero)
         clipsToBounds = true
-        keyboardLayoutGuide.followsUndockedKeyboard = false
-        keyboardLayoutGuide.usesBottomSafeArea = false
         terminalView.viewportHost = self
         terminalView.contentInsetAdjustmentBehavior = .never
         terminalView.panGestureRecognizer.isEnabled = false
         addSubview(terminalView)
         keyboardOcclusionView.isUserInteractionEnabled = false
         addSubview(keyboardOcclusionView)
-        configureKeyboardGuideProbe()
         configureViewportPanGesture()
     }
 
@@ -84,7 +78,6 @@ final class TerminalViewportHostView: UIView, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0 else { return }
-        syncKeyboardOffset()
         positionKeyboardOcclusion()
         guard lockTerminalSizeIfStable() else { return }
         positionTerminal()
@@ -109,6 +102,11 @@ final class TerminalViewportHostView: UIView, UIGestureRecognizerDelegate {
         stopMomentum()
     }
 
+    func terminalOutputDidChange() {
+        guard viewportState.needsCursorPlacement else { return }
+        setNeedsLayout()
+    }
+
     func prepareForKeyboardPresentation() {
         stopMomentum()
         viewportState.followCursor()
@@ -120,18 +118,6 @@ final class TerminalViewportHostView: UIView, UIGestureRecognizerDelegate {
         guard !terminalView.hasActiveSelection else { return false }
         let velocity = viewportPanGesture.velocity(in: self)
         return abs(velocity.y) > abs(velocity.x)
-    }
-
-    private func configureKeyboardGuideProbe() {
-        keyboardGuideProbe.isUserInteractionEnabled = false
-        keyboardGuideProbe.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(keyboardGuideProbe)
-        NSLayoutConstraint.activate([
-            keyboardGuideProbe.leadingAnchor.constraint(equalTo: leadingAnchor),
-            keyboardGuideProbe.trailingAnchor.constraint(equalTo: trailingAnchor),
-            keyboardGuideProbe.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
-            keyboardGuideProbe.heightAnchor.constraint(equalToConstant: 0),
-        ])
     }
 
     private func configureViewportPanGesture() {
@@ -176,14 +162,13 @@ final class TerminalViewportHostView: UIView, UIGestureRecognizerDelegate {
         return Int(size.width / columnWidth) >= 20 && Int(size.height / rowHeight) >= 4
     }
 
-    private func syncKeyboardOffset() {
-        let nextOffset = TerminalViewportState.keyboardOverlap(in: bounds, keyboardFrame: keyboardLayoutGuide.layoutFrame)
-        if abs(nextOffset - viewportState.keyboardOffset) > 0.5 {
-            stopMomentum()
-            viewportState.updateKeyboardOffset(nextOffset, isAtBottom: TerminalScrollOffset.isAtBottom(terminalView))
-            reportKeyboardOffset(nextOffset)
-            Log.terminal.debug("keyboard overlap=\(nextOffset, privacy: .public)")
-        }
+    func setKeyboardOffset(_ nextOffset: CGFloat) {
+        guard abs(nextOffset - viewportState.keyboardOffset) > 0.5 else { return }
+        stopMomentum()
+        viewportState.updateKeyboardOffset(nextOffset, isAtBottom: TerminalScrollOffset.isAtBottom(terminalView))
+        setNeedsLayout()
+        layoutIfNeeded()
+        Log.terminal.debug("keyboard overlap=\(nextOffset, privacy: .public)")
     }
 
     private func placeCursorAboveKeyboard() {
@@ -194,15 +179,6 @@ final class TerminalViewportHostView: UIView, UIGestureRecognizerDelegate {
         guard viewportState.viewportOffset != previousOffset else { return }
         Log.terminal.debug("keyboard cursor placement offset=\(self.viewportState.viewportOffset, privacy: .public)")
         positionTerminal()
-    }
-
-    private func reportKeyboardOffset(_ offset: CGFloat) {
-        guard abs(offset - lastReportedKeyboardOffset) > 0.5 else { return }
-        lastReportedKeyboardOffset = offset
-        DispatchQueue.main.async { [weak self] in
-            guard let self, abs(self.lastReportedKeyboardOffset - offset) <= 0.5 else { return }
-            self.onKeyboardOffsetChange?(offset)
-        }
     }
 
     private func positionTerminal() {

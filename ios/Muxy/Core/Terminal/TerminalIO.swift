@@ -2,15 +2,12 @@ import Foundation
 import SwiftTerm
 
 @MainActor
-protocol TerminalIO: AnyObject {
+protocol TerminalIO: TerminalAccessoryOwner {
     var theme: TerminalTheme { get }
     var isFollowingBottom: Bool { get }
-    var activeModifier: TerminalModifier { get }
-    var modifierArmed: Bool { get }
     var canCopySelection: Bool { get }
-    var onModifierStateChange: ((TerminalModifier, Bool) -> Void)? { get set }
+    var viewport: TerminalViewportHostView? { get set }
 
-    func attach(_ view: TerminalView)
     func terminalDidLayout()
     func terminalDidResize(cols: Int, rows: Int)
     func sendBytes(_ slice: ArraySlice<UInt8>)
@@ -18,11 +15,13 @@ protocol TerminalIO: AnyObject {
     func sendKey(_ key: TerminalKey)
     func paste()
     func copySelection()
-    func setModifierArmed(_ armed: Bool)
-    func selectModifier(_ modifier: TerminalModifier)
     func setTitle(_ title: String)
     func userScrolled(toPosition position: Double)
     func requestJumpToBottom()
+}
+
+extension TerminalIO {
+    var view: TerminalView? { viewport?.terminalView }
 }
 
 @MainActor

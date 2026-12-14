@@ -39,9 +39,7 @@ struct TerminalOutputFeeder {
 
     private static func feed(_ bytes: Data, into view: TerminalView) {
         if let view = view as? FollowAwareTerminalView {
-            view.preserveInteractiveOffsetDuringTerminalUpdate {
-                view.feed(byteArray: ArraySlice(bytes))
-            }
+            view.receiveOutput(bytes)
             return
         }
         view.feed(byteArray: ArraySlice(bytes))

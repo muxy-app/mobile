@@ -7,46 +7,55 @@ struct TerminalViewContainer: UIViewRepresentable {
     let theme: TerminalTheme
     let fontSize: CGFloat
     let useNerdFont: Bool
-    let autoFocusTerminal: Bool
-    let isActive: Bool
-    let onKeyboardOffsetChange: (CGFloat) -> Void
+    let attachViewport: TerminalViewportAttachment
 
     func makeCoordinator() -> Coordinator {
         Coordinator(session: session)
     }
 
-    func makeUIView(context: Context) -> TerminalViewportHostView {
-        let view = FollowAwareTerminalView(frame: .zero, font: TerminalFont.mono(size: fontSize, useNerdFont: useNerdFont))
-        let host = TerminalViewportHostView(terminalView: view)
-        host.onKeyboardOffsetChange = onKeyboardOffsetChange
-        view.autoFocusTerminal = autoFocusTerminal
-        view.isActiveTab = isActive
-        view.alignAccessory(toPager: context.environment.tabPagerFrame)
+    func makeUIView(context: Context) -> TerminalViewportMount<TerminalViewportHostView> {
+        let host = session.viewport ?? makeViewport()
+        let mount = TerminalViewportMount(host)
+        let view = host.terminalView
         view.onUserScroll = { [weak coordinator = context.coordinator] position in
             coordinator?.userScrolled(toPosition: position)
         }
+        view.terminalDelegate = context.coordinator
+        view.refreshCopyAvailability()
+        attachViewport(mount)
+        return mount
+    }
+
+    private func makeViewport() -> TerminalViewportHostView {
+        let view = FollowAwareTerminalView(frame: .zero, font: TerminalFont.mono(size: fontSize, useNerdFont: useNerdFont))
         view.session = session
         view.configureAccessoryBar()
-        view.terminalDelegate = context.coordinator
         view.allowMouseReporting = true
-        apply(theme: theme, to: view)
-        host.applyBackgroundColor(theme.background)
-        session.attach(view)
-        context.coordinator.appliedTheme = theme
+        let host = TerminalViewportHostView(terminalView: view)
+        session.viewport = host
         return host
     }
 
-    func updateUIView(_ host: TerminalViewportHostView, context: Context) {
+    func updateUIView(_ mount: TerminalViewportMount<TerminalViewportHostView>, context: Context) {
+        guard let host = mount.viewport else { return }
         let view = host.terminalView
-        host.onKeyboardOffsetChange = onKeyboardOffsetChange
         session.terminalDidLayout()
-        view.autoFocusTerminal = autoFocusTerminal
-        view.isActiveTab = isActive
-        view.alignAccessory(toPager: context.environment.tabPagerFrame)
+        updateFocus(view, context: context)
         if context.coordinator.appliedTheme != theme {
             apply(theme: theme, to: view)
             host.applyBackgroundColor(theme.background)
             context.coordinator.appliedTheme = theme
+        }
+    }
+
+    private func updateFocus(_ view: FollowAwareTerminalView, context: Context) {
+        let keyboard = context.environment.terminalKeyboardVisible
+        let isActive = context.environment.isActiveTabPage
+        if isActive, keyboard.wrappedValue, view.inputView != nil {
+            view.viewportHost?.prepareForKeyboardPresentation()
+        }
+        view.keyboardFocus.update(isActive: isActive, keyboardVisible: keyboard.wrappedValue) {
+            keyboard.wrappedValue = false
         }
     }
 
@@ -108,31 +117,17 @@ struct TerminalViewContainer: UIViewRepresentable {
     }
 }
 
-final class FollowAwareTerminalView: TerminalView {
+final class FollowAwareTerminalView: TerminalView, TerminalKeyboardInput {
+    lazy var keyboardFocus = TerminalInputFocus(self)
     var onUserScroll: ((Double) -> Void)?
-    var autoFocusTerminal = true
-    var isActiveTab = false {
-        didSet {
-            guard isActiveTab != oldValue else { return }
-            syncFocus()
-        }
-    }
 
     weak var session: (any TerminalIO)?
     weak var viewportHost: TerminalViewportHostView?
 
-    private let accessoryBar = TerminalAccessoryBar()
-    private var pagerFrame: CGRect?
-    private var keyboardHidden = false
+    private var hasReceivedOutput = false
     private var protectedContentOffset: CGPoint?
     private var contentOffsetProtectionDepth = 0
     private var isRestoringProtectedOffset = false
-
-    private let hiddenKeyboardPlaceholder: UIView = {
-        let view = UIView(frame: .zero)
-        view.isHidden = true
-        return view
-    }()
 
     override var contentOffset: CGPoint {
         didSet {
@@ -147,12 +142,16 @@ final class FollowAwareTerminalView: TerminalView {
         }
     }
 
-    func preserveInteractiveOffsetDuringTerminalUpdate(_ update: () -> Void) {
-        guard isTerminalScrollInteractionActive else {
+    func receiveOutput(_ bytes: Data) {
+        guard !bytes.isEmpty else { return }
+        let update = { self.feed(byteArray: ArraySlice(bytes)) }
+        if isTerminalScrollInteractionActive {
+            preserveContentOffset(update)
+        } else {
             update()
-            return
         }
-        preserveContentOffset(update)
+        hasReceivedOutput = true
+        viewportHost?.terminalOutputDidChange()
     }
 
     override func insertText(_ text: String) {
@@ -172,6 +171,7 @@ final class FollowAwareTerminalView: TerminalView {
     }
 
     var cursorViewportFrame: CGRect? {
+        guard hasReceivedOutput else { return nil }
         let terminal = getTerminal()
         guard bounds.width > 0, bounds.height > 0, terminal.rows > 0, terminal.cols > 0 else { return nil }
         let gridSize = getOptimalFrameSize().size
@@ -193,80 +193,29 @@ final class FollowAwareTerminalView: TerminalView {
     }
 
     func configureAccessoryBar() {
-        inputAccessoryView = accessoryBar
-        accessoryBar.onKey = { [weak self] key in self?.session?.sendKey(key) }
-        accessoryBar.onText = { [weak self] text in self?.session?.sendText(text) }
-        accessoryBar.onPaste = { [weak self] in self?.session?.paste() }
-        accessoryBar.onCopy = { [weak self] in self?.session?.copySelection() }
-        accessoryBar.onModifierToggle = { [weak self] armed in self?.session?.setModifierArmed(armed) }
-        accessoryBar.onModifierChange = { [weak self] modifier in self?.session?.selectModifier(modifier) }
-        accessoryBar.onKeyboardToggle = { [weak self] in self?.toggleKeyboard() }
-        session?.onModifierStateChange = { [weak self] modifier, armed in
-            self?.accessoryBar.syncActiveModifier(modifier)
-            self?.accessoryBar.syncModifierArmed(armed)
-        }
-    }
-
-    func alignAccessory(toPager frame: CGRect?) {
-        pagerFrame = frame
-        accessoryBar.alignContent(toPage: frame, in: window)
+        inputAccessoryView = nil
+        guard let session else { return }
+        let accessory = session.accessory
+        accessory.input = self
+        accessory.onKey = { [weak session] key in session?.sendKey(key) }
+        accessory.onText = { [weak session] text in session?.sendText(text) }
+        accessory.onPaste = { [weak session] in session?.paste() }
+        accessory.onCopy = { [weak session] in session?.copySelection() }
     }
 
     func refreshCopyAvailability() {
-        accessoryBar.setCanCopySelection(session?.canCopySelection ?? false)
+        guard let session else { return }
+        session.accessory.canCopySelection = session.canCopySelection
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard window != nil else {
-            Log.terminal.debug("focus: tab left window, active=\(self.isActiveTab, privacy: .public)")
-            return
-        }
-        accessoryBar.alignContent(toPage: pagerFrame, in: window)
-        keyboardHidden = !autoFocusTerminal
-        accessoryBar.setKeyboardVisible(!keyboardHidden)
-        inputView = keyboardHidden ? hiddenKeyboardPlaceholder : nil
-        syncFocus()
-    }
-
-    private func syncFocus() {
-        guard window != nil, isActiveTab else {
-            releaseFocusUnlessTakenOver()
-            return
-        }
-        guard !isFirstResponder else { return }
-        if let transition = activeNavigationTransition {
-            transition.animate(alongsideTransition: nil) { [weak self] _ in self?.syncFocus() }
-            return
-        }
-        Log.terminal.debug("focus: tab became active, taking first responder")
-        _ = becomeFirstResponder()
-    }
-
-    private func releaseFocusUnlessTakenOver() {
-        guard isFirstResponder else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.isActiveTab, self.isFirstResponder else { return }
-            Log.terminal.debug("focus: no terminal took over, tab resigning first responder")
-            _ = self.resignFirstResponder()
-        }
+        keyboardFocus.sync()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        accessoryBar.alignContent(toPage: pagerFrame, in: window)
         session?.terminalDidLayout()
-    }
-
-    private func toggleKeyboard() {
-        keyboardHidden.toggle()
-        if !keyboardHidden {
-            viewportHost?.prepareForKeyboardPresentation()
-        }
-        accessoryBar.setKeyboardVisible(!keyboardHidden)
-        inputView = keyboardHidden ? hiddenKeyboardPlaceholder : nil
-        if !isFirstResponder { _ = becomeFirstResponder() }
-        reloadInputViews()
     }
 
     private func preserveContentOffset(_ update: () -> Void) {

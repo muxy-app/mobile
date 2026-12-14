@@ -1,3 +1,4 @@
+import MuxyMobile
 import Testing
 import UIKit
 @testable import Muxy
@@ -37,6 +38,30 @@ struct TerminalSurfaceViewportTests {
         surface.layoutIfNeeded()
         #expect(scrollView.bounds.size == CGSize(width: 390, height: 600))
         #expect(controller.viewportSize == size)
+    }
+
+    @Test func aServerScreenArrivingAfterAutofocusRevealsItsLastRowWithoutResizing() async throws {
+        let controller = TerminalController(projectID: "muxy", sessionID: 1, server: server)
+        let surface = TerminalSurfaceView(controller: controller, theme: .muxy, useNerdFont: false)
+        surface.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        surface.setKeyboardOffset(280)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        surface.layoutIfNeeded()
+        let grid = try #require(controller.viewportSize)
+        var screen = Fixtures.screen(columns: grid.columns, rows: grid.rows)
+        screen.cursor.row = screen.rows - 1
+        let channel = FakeTerminalChannel(sessionId: 1, screen: screen)
+        controller.didAttach(channel, size: grid)
+        surface.renderFrame()
+        let scroll = try #require(surface.subviews.compactMap { $0 as? UIScrollView }.first)
+        #expect(scroll.frame.maxY == 320)
+        #expect(scroll.bounds.size == surface.bounds.size)
+        surface.setKeyboardOffset(0)
+        #expect(scroll.frame == surface.bounds)
+        #expect(controller.viewportSize == grid)
+        #expect(channel.resizes.isEmpty)
     }
 
     @Test func returningToLivePreparesTheViewportBeforeRefreshing() {

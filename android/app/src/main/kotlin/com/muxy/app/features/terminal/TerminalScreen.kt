@@ -9,16 +9,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.MutableWindowInsets
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -27,24 +31,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,36 +76,25 @@ fun TerminalScreen(
         }
     SideEffect { handle.onPickImages = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
 
-    val density = LocalDensity.current
-    var islandTop by remember { mutableFloatStateOf(0f) }
-    var barTop by remember { mutableFloatStateOf(Float.MAX_VALUE) }
-    val gapPx = with(density) { TerminalIsland.keyboardGap.toPx() }
-    SideEffect { handle.occlusionSpacing = with(density) { (TerminalIsland.keyboardGap + TerminalIsland.contentInset).toPx() } }
-
     Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(start = PageMargin.horizontal, end = PageMargin.horizontal, top = TerminalIsland.margin)
-                        .onGloballyPositioned { islandTop = it.boundsInWindow().top }
-                        .clip(VisibleIslandShape(barTop - gapPx - islandTop))
-                        .background(background),
-            ) {
-                AndroidView(
-                    factory = { context -> TerminalSurfaceView(context).also(handle::attach) },
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(TerminalIsland.contentInset)
-                            .onGloballyPositioned { handle.surfacePlaced(it.boundsInWindow().bottom) },
-                    onRelease = handle::release,
-                    update = { view -> view.bind(controller, palette, settings.useNerdFont) },
-                )
-            }
-            Spacer(modifier = Modifier.height(TerminalAccessoryBarDefaults.height + TerminalIsland.keyboardGap))
+        Box(
+            modifier =
+                Modifier
+                    .padding(
+                        start = PageMargin.horizontal,
+                        end = PageMargin.horizontal,
+                        top = TerminalIsland.margin,
+                        bottom = TerminalAccessoryBarDefaults.height + TerminalIsland.keyboardGap,
+                    ).clip(RoundedCornerShape(SurfaceCorners.card))
+                    .background(background)
+                    .terminalViewport(handle),
+        ) {
+            AndroidView(
+                factory = { context -> TerminalSurfaceView(context).also(handle::attach) },
+                modifier = Modifier.fillMaxSize().padding(TerminalIsland.contentInset),
+                onRelease = handle::release,
+                update = { view -> view.bind(controller, palette, settings.useNerdFont) },
+            )
         }
         Column(
             modifier =
@@ -132,12 +114,6 @@ fun TerminalScreen(
                 background = theme.groupedBackground,
                 foreground = theme.foreground,
                 actions = handle,
-                modifier =
-                    Modifier.onGloballyPositioned {
-                        val top = it.boundsInWindow().top
-                        barTop = top
-                        handle.barPlaced(top)
-                    },
             )
         }
         TerminalNotices(
@@ -160,18 +136,22 @@ private object TerminalIsland {
     val keyboardGap = 10.dp
 }
 
-private class VisibleIslandShape(
-    private val visibleHeight: Float,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val radius = with(density) { SurfaceCorners.card.toPx() }
-        val height = visibleHeight.coerceIn(0f, size.height)
-        return Outline.Rounded(RoundRect(0f, 0f, size.width, height, CornerRadius(radius)))
-    }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Modifier.terminalViewport(handle: TerminalSurfaceHandle): Modifier {
+    val consumed = remember { MutableWindowInsets() }
+    val ime = WindowInsets.ime.exclude(consumed)
+    val target = WindowInsets.imeAnimationTarget.exclude(consumed)
+    return onConsumedWindowInsetsChanged { consumed.insets = it }
+        .layout { measurable, constraints ->
+            val surface = measurable.measure(constraints)
+            val overlap = ime.getBottom(this).coerceAtMost(surface.height)
+            val targetOverlap = target.getBottom(this)
+            layout(surface.width, surface.height - overlap) {
+                surface.placeRelative(0, 0)
+                handle.view?.setKeyboardOcclusion(overlap.toFloat(), targetOverlap.toFloat())
+            }
+        }
 }
 
 @Composable

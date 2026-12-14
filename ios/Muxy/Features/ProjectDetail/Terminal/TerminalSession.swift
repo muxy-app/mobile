@@ -21,11 +21,9 @@ final class TerminalSession: TerminalIO, TerminalScrollForwarding {
     private(set) var isFollowingBottom = true
     private(set) var title = ""
     private(set) var theme = TerminalTheme(clientTheme: ClientTerminalTheme(palette: .muxy))
-    private(set) var activeModifier: TerminalModifier = .ctrl
-    private(set) var modifierArmed = false
+    let accessory = TerminalAccessoryModel()
 
-    @ObservationIgnored var onModifierStateChange: ((TerminalModifier, Bool) -> Void)?
-    @ObservationIgnored private weak var view: TerminalView?
+    @ObservationIgnored weak var viewport: TerminalViewportHostView?
     @ObservationIgnored private let channel: TerminalChannel
     @ObservationIgnored private var clientID: UUID?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
@@ -50,10 +48,6 @@ final class TerminalSession: TerminalIO, TerminalScrollForwarding {
     init(paneID: UUID, channel: TerminalChannel) {
         self.paneID = paneID
         self.channel = channel
-    }
-
-    func attach(_ view: TerminalView) {
-        self.view = view
     }
 
     func terminalDidLayout() {
@@ -226,7 +220,7 @@ final class TerminalSession: TerminalIO, TerminalScrollForwarding {
             transmit(Array(slice))
             return
         }
-        setModifierState(activeModifier, armed: false)
+        setModifierArmed(false)
         transmit(Array(transformed.utf8))
     }
 
@@ -257,20 +251,6 @@ final class TerminalSession: TerminalIO, TerminalScrollForwarding {
             }
         }
         return true
-    }
-
-    func setModifierArmed(_ armed: Bool) {
-        setModifierState(activeModifier, armed: armed)
-    }
-
-    func selectModifier(_ modifier: TerminalModifier) {
-        setModifierState(modifier, armed: false)
-    }
-
-    private func setModifierState(_ modifier: TerminalModifier, armed: Bool) {
-        activeModifier = modifier
-        modifierArmed = armed
-        onModifierStateChange?(modifier, armed)
     }
 
     func useClientTheme(_ clientTheme: ClientTerminalTheme) {
